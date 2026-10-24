@@ -1,0 +1,7 @@
+dotnet user-secrets init
+
+dotnet user-secrets set "Jwt:Key" "<at-least-32-byte-random-signing-key>"
+
+dotnet user-secrets set "BootstrapAdmin:Email" "<admin-email>"
+
+dotnet user-secrets set "BootstrapAdmin:Password" "<admin-password>"
