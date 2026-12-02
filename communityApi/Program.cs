@@ -4,6 +4,7 @@ using Community.Api.Data;
 using Community.Api.Models;
 using Community.Api.Models.WaterSupply;
 using Community.Api.Services;
+using Community.Api.Services.Notifications;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
@@ -72,6 +73,16 @@ builder.Services
 
 builder.Services.AddAuthorization();
 builder.Services.AddScoped<WaterSupplyService>();
+
+builder.Services.Configure<FirebaseOptions>(
+    builder.Configuration.GetSection(FirebaseOptions.SectionName));
+builder.Services.AddHttpClient("fcm");
+builder.Services.AddSingleton<NotificationScheduleCalculator>();
+builder.Services.AddScoped<NotificationAudienceService>();
+builder.Services.AddScoped<FcmPushService>();
+builder.Services.AddScoped<NotificationDispatchService>();
+builder.Services.AddScoped<NotificationCampaignService>();
+builder.Services.AddHostedService<NotificationDispatchWorker>();
 
 builder.Services.AddCors(options =>
 {
@@ -190,6 +201,7 @@ using (var scope = app.Services.CreateScope())
     await SeedWaterScheduleAsync(db, logger);
     await SeedWaterSupplyBlocksAsync(db, logger);
     await CommunityContentSeeder.SeedAsync(db, logger);
+    await NotificationTemplateSeeder.SeedAsync(db, logger);
 }
 
 static async Task SeedWaterScheduleAsync(

@@ -1,4 +1,5 @@
 using Community.Api.Models;
+using Community.Api.Models.Notifications;
 using Community.Api.Models.WaterSupply;
 using Microsoft.EntityFrameworkCore;
 
@@ -35,6 +36,19 @@ public class ApplicationDbContext : DbContext
     public DbSet<Contact> Contacts => Set<Contact>();
 
     public DbSet<Hospital> Hospitals => Set<Hospital>();
+
+    public DbSet<NotificationTemplate> NotificationTemplates => Set<NotificationTemplate>();
+
+    public DbSet<NotificationCampaign> NotificationCampaigns => Set<NotificationCampaign>();
+
+    public DbSet<NotificationScheduleExecution> NotificationScheduleExecutions =>
+        Set<NotificationScheduleExecution>();
+
+    public DbSet<DevicePushToken> DevicePushTokens => Set<DevicePushToken>();
+
+    public DbSet<DeviceNotification> DeviceNotifications => Set<DeviceNotification>();
+
+    public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -169,6 +183,120 @@ public class ApplicationDbContext : DbContext
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Name).HasMaxLength(150).IsRequired();
             entity.Property(x => x.Address).HasMaxLength(250).IsRequired();
+        });
+
+        modelBuilder.Entity<NotificationTemplate>(entity =>
+        {
+            entity.ToTable("NotificationTemplates");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.TemplateKey).HasMaxLength(64).IsRequired();
+            entity.HasIndex(x => x.TemplateKey).IsUnique();
+            entity.Property(x => x.TemplateName).HasMaxLength(120).IsRequired();
+            entity.Property(x => x.Category).HasMaxLength(80).IsRequired();
+            entity.Property(x => x.DefaultTitle).HasMaxLength(120).IsRequired();
+            entity.Property(x => x.DefaultMessage).HasMaxLength(500).IsRequired();
+            entity.Property(x => x.DefaultFullDescription).HasMaxLength(4000);
+            entity.Property(x => x.DefaultActionLabel).HasMaxLength(60);
+            entity.Property(x => x.DefaultDeepLink).HasMaxLength(200);
+        });
+
+        modelBuilder.Entity<NotificationCampaign>(entity =>
+        {
+            entity.ToTable("NotificationCampaigns");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Title).HasMaxLength(120).IsRequired();
+            entity.Property(x => x.Message).HasMaxLength(500).IsRequired();
+            entity.Property(x => x.FullDescription).HasMaxLength(8000);
+            entity.Property(x => x.Category).HasMaxLength(80).IsRequired();
+            entity.Property(x => x.ImageUrl).HasMaxLength(1000);
+            entity.Property(x => x.ThumbnailUrl).HasMaxLength(1000);
+            entity.Property(x => x.ActionLabel).HasMaxLength(60);
+            entity.Property(x => x.DeepLink).HasMaxLength(200);
+            entity.Property(x => x.RelatedEntityType).HasMaxLength(60);
+            entity.Property(x => x.RelatedEntityId).HasMaxLength(80);
+            entity.Property(x => x.Status).HasMaxLength(30).IsRequired();
+            entity.Property(x => x.ScheduleType).HasMaxLength(40).IsRequired();
+            entity.Property(x => x.Timezone).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.RecurrenceConfigurationJson).HasMaxLength(4000);
+            entity.Property(x => x.TargetAudienceConfigurationJson).HasMaxLength(4000);
+            entity.Property(x => x.LastError).HasMaxLength(2000);
+            entity.HasIndex(x => x.Status);
+            entity.HasIndex(x => x.CreatedAtUtc);
+
+            entity.HasOne(x => x.Template)
+                .WithMany()
+                .HasForeignKey(x => x.TemplateId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<NotificationScheduleExecution>(entity =>
+        {
+            entity.ToTable("NotificationScheduleExecutions");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.OccurrenceKey).HasMaxLength(120).IsRequired();
+            entity.Property(x => x.Status).HasMaxLength(30).IsRequired();
+            entity.Property(x => x.FailureReason).HasMaxLength(2000);
+            entity.HasIndex(x => new { x.CampaignId, x.OccurrenceKey }).IsUnique();
+            entity.HasIndex(x => new { x.Status, x.ScheduledForUtc });
+
+            entity.HasOne(x => x.Campaign)
+                .WithMany(x => x.Executions)
+                .HasForeignKey(x => x.CampaignId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DevicePushToken>(entity =>
+        {
+            entity.ToTable("DevicePushTokens");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.DeviceId).HasMaxLength(80).IsRequired();
+            entity.HasIndex(x => x.DeviceId).IsUnique();
+            entity.Property(x => x.FcmToken).HasMaxLength(512);
+            entity.Property(x => x.Platform).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.PreferredBlockId).HasMaxLength(10);
+            entity.HasIndex(x => x.PreferredBlockId);
+            entity.HasIndex(x => x.IsActive);
+        });
+
+        modelBuilder.Entity<DeviceNotification>(entity =>
+        {
+            entity.ToTable("DeviceNotifications");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.DeviceId).HasMaxLength(80).IsRequired();
+            entity.Property(x => x.Title).HasMaxLength(120).IsRequired();
+            entity.Property(x => x.Message).HasMaxLength(500).IsRequired();
+            entity.Property(x => x.FullDescription).HasMaxLength(8000);
+            entity.Property(x => x.Category).HasMaxLength(80).IsRequired();
+            entity.Property(x => x.ImageUrl).HasMaxLength(1000);
+            entity.Property(x => x.DeepLink).HasMaxLength(200);
+            entity.Property(x => x.ActionLabel).HasMaxLength(60);
+            entity.HasIndex(x => new { x.DeviceId, x.IsRead, x.CreatedAtUtc });
+            entity.HasIndex(x => new { x.DeviceId, x.CampaignId, x.ScheduleExecutionId })
+                .IsUnique()
+                .HasFilter("[ScheduleExecutionId] IS NOT NULL");
+
+            entity.HasOne(x => x.Campaign)
+                .WithMany(x => x.DeviceNotifications)
+                .HasForeignKey(x => x.CampaignId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<NotificationDelivery>(entity =>
+        {
+            entity.ToTable("NotificationDeliveries");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.DeviceId).HasMaxLength(80).IsRequired();
+            entity.Property(x => x.Provider).HasMaxLength(40).IsRequired();
+            entity.Property(x => x.ProviderMessageId).HasMaxLength(200);
+            entity.Property(x => x.DeliveryStatus).HasMaxLength(40).IsRequired();
+            entity.Property(x => x.FailureReason).HasMaxLength(2000);
+            entity.HasIndex(x => new { x.CampaignId, x.DeliveryStatus });
+            entity.HasIndex(x => new { x.CampaignId, x.DeviceId, x.ScheduleExecutionId });
+
+            entity.HasOne(x => x.Campaign)
+                .WithMany(x => x.Deliveries)
+                .HasForeignKey(x => x.CampaignId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }
