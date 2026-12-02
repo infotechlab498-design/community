@@ -9,7 +9,7 @@ import '../gym/gym_timing_screen.dart';
 import '../help/help_screen.dart';
 import '../namaztiming/prayer_times_screen.dart';
 import '../privacy/privacy_policy_screen.dart';
-import '../updates/official_updates_screen.dart';
+import '../updates/notification_inbox_screen.dart';
 
 class MoreSectionItem {
   final String title;
@@ -52,7 +52,7 @@ class MoreScreen extends StatelessWidget {
         MoreSectionItem(
           title: 'Official Updates',
           icon: FontAwesomeIcons.bullhorn,
-          destination: OfficialUpdatesScreen(showBackButton: true),
+          destination: NotificationInboxScreen(showBackButton: true),
         ),
         MoreSectionItem(
           title: 'Help & Support',

@@ -7,6 +7,7 @@ import '../auth/adminLogin.dart';
 import 'screens/admin_contacts_screen.dart';
 import 'screens/admin_gym_screen.dart';
 import 'screens/admin_hospitals_screen.dart';
+import 'screens/admin_notifications_screen.dart';
 import 'screens/admin_prayer_times_screen.dart';
 import 'screens/admin_shuttle_screen.dart';
 import 'screens/admin_water_schedule_screen.dart';
@@ -122,6 +123,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
         label: 'Hospitals',
         color: AppColors.emergencyRed,
         onTap: () => _open(const AdminHospitalsScreen()),
+      ),
+      _DashboardTile(
+        icon: Icons.notifications_active_outlined,
+        label: 'Notification Center',
+        color: const Color(0xFF0F766E),
+        onTap: () => _open(const AdminNotificationsScreen()),
       ),
       _DashboardTile(
         icon: Icons.logout_rounded,

@@ -5,6 +5,9 @@ import 'package:flutter/services.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/network/api_client.dart';
+import '../../core/notifications/local_notification_service.dart';
+import '../../core/notifications/notification_bootstrap.dart';
+import '../../core/preferences/water_notification_prefs.dart';
 import '../../core/responsive/layout_breakpoints.dart';
 import '../../data/models/water_supply_model.dart';
 import '../../data/repositories/water_supply_repository.dart';
@@ -13,9 +16,15 @@ enum _ScheduleViewState { loading, loaded, empty, error }
 
 class WaterSupplyScreen extends StatefulWidget {
   final bool showBackButton;
+  final String? initialBlockId;
   final WaterSupplyRepository? repository;
 
-  const WaterSupplyScreen({super.key, this.showBackButton = false, this.repository});
+  const WaterSupplyScreen({
+    super.key,
+    this.showBackButton = false,
+    this.initialBlockId,
+    this.repository,
+  });
 
   @override
   State<WaterSupplyScreen> createState() => _WaterSupplyScreenState();
@@ -24,8 +33,10 @@ class WaterSupplyScreen extends StatefulWidget {
 class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
   late final WaterSupplyRepository _repository =
       widget.repository ?? WaterSupplyRepository();
+  final WaterNotificationPrefs _prefs = WaterNotificationPrefs();
   List<WaterBlock> _blocks = const [];
   String? _selectedBlockId;
+  String? _defaultBlockId;
   late DateTime _selectedMonth;
   DateTime? _selectedDate;
   _ScheduleViewState _viewState = _ScheduleViewState.loading;
@@ -33,6 +44,8 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
   WaterMonthSchedule? _schedule;
   String? _errorMessage;
   int _requestId = 0;
+  bool _savingDefault = false;
+  bool _notificationsAllowed = true;
 
   DateTime get _today {
     final now = DateTime.now();
@@ -44,7 +57,27 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
     super.initState();
     final today = _today;
     _selectedMonth = DateTime(today.year, today.month);
-    _load();
+    _selectedBlockId = widget.initialBlockId;
+    _restoreDefaultAndLoad();
+  }
+
+  Future<void> _restoreDefaultAndLoad() async {
+    String? saved;
+    var allowed = true;
+    try {
+      saved = await _prefs.getDefaultBlockId();
+      allowed =
+          await LocalNotificationService.instance.areNotificationsEnabled();
+    } catch (_) {
+      // Preferences / plugin unavailable (e.g. widget tests).
+    }
+    if (!mounted) return;
+    setState(() {
+      _defaultBlockId = saved;
+      _notificationsAllowed = allowed;
+      _selectedBlockId ??= saved;
+    });
+    await _load();
   }
 
   Future<void> _load() async {
@@ -65,10 +98,19 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
         _monthData = month;
         if (month != null && month.blocks.isNotEmpty) _blocks = month.blocks;
         if (!_blocks.any((b) => b.id == _selectedBlockId)) {
-          _selectedBlockId = _blocks.isEmpty ? null : _blocks.first.id;
+          _selectedBlockId = _defaultBlockId != null &&
+                  _blocks.any((b) => b.id == _defaultBlockId)
+              ? _defaultBlockId
+              : (_blocks.isEmpty ? null : _blocks.first.id);
         }
         _applySchedule();
       });
+      // Keep schedules in sync when this page refreshes (mobile only).
+      try {
+        if (LocalNotificationService.instance.isInitialized) {
+          await NotificationBootstrap.instance.scheduler.refresh();
+        }
+      } catch (_) {}
     } on ApiException catch (e) {
       if (!mounted || requestId != _requestId) return;
       setState(() {
@@ -87,6 +129,60 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
         _viewState = _ScheduleViewState.error;
       });
     }
+  }
+
+  Future<void> _setAsDefault() async {
+    final blockId = _selectedBlockId;
+    if (blockId == null || _savingDefault) return;
+    WaterBlock? block;
+    for (final candidate in _blocks) {
+      if (candidate.id == blockId) block = candidate;
+    }
+    if (block == null) return;
+
+    setState(() => _savingDefault = true);
+
+    final prompted = await _prefs.permissionPrompted;
+    final enabled =
+        await LocalNotificationService.instance.areNotificationsEnabled();
+    if (!enabled && !prompted) {
+      final granted =
+          await LocalNotificationService.instance.requestPermission();
+      await _prefs.setPermissionPrompted(true);
+      if (!mounted) return;
+      setState(() => _notificationsAllowed = granted);
+      if (!granted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Notifications are off. Default sector was saved, but reminders need permission in system settings.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } else if (!enabled) {
+      if (!mounted) return;
+      setState(() => _notificationsAllowed = false);
+    }
+
+    await _prefs.setDefaultBlock(
+      blockId: block.id,
+      blockName: block.name,
+    );
+    await NotificationBootstrap.instance.scheduler.refresh();
+
+    if (!mounted) return;
+    setState(() {
+      _defaultBlockId = block!.id;
+      _savingDefault = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('${block.name} set as your default water sector.'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   void _applySchedule() {
@@ -179,7 +275,11 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
                                   _BlockSelectorCard(
                                     blocks: _blocks,
                                     selectedBlockId: _selectedBlockId,
+                                    defaultBlockId: _defaultBlockId,
+                                    savingDefault: _savingDefault,
+                                    notificationsAllowed: _notificationsAllowed,
                                     onSelect: _selectBlock,
+                                    onSetDefault: _setAsDefault,
                                   ),
                                   const SizedBox(height: 12),
                                 ],
@@ -349,16 +449,27 @@ class _WaterServiceHeader extends StatelessWidget {
 class _BlockSelectorCard extends StatelessWidget {
   final List<WaterBlock> blocks;
   final String? selectedBlockId;
+  final String? defaultBlockId;
+  final bool savingDefault;
+  final bool notificationsAllowed;
   final ValueChanged<String> onSelect;
+  final VoidCallback onSetDefault;
 
   const _BlockSelectorCard({
     required this.blocks,
     required this.selectedBlockId,
+    required this.defaultBlockId,
+    required this.savingDefault,
+    required this.notificationsAllowed,
     required this.onSelect,
+    required this.onSetDefault,
   });
 
   @override
   Widget build(BuildContext context) {
+    final isDefault =
+        selectedBlockId != null && selectedBlockId == defaultBlockId;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
@@ -388,6 +499,59 @@ class _BlockSelectorCard extends StatelessWidget {
                 .toList(),
           );
 
+          final defaultButton = SizedBox(
+            width: stacked ? double.infinity : null,
+            child: OutlinedButton.icon(
+              onPressed: (selectedBlockId == null || savingDefault || isDefault)
+                  ? null
+                  : onSetDefault,
+              icon: savingDefault
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      isDefault ? Icons.check_circle : Icons.notifications_active_outlined,
+                      size: 16,
+                    ),
+              label: Text(
+                isDefault ? 'Default sector' : 'Set as Default',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.waterBlue,
+                side: BorderSide(
+                  color: isDefault
+                      ? AppColors.waterGreen
+                      : AppColors.waterBlue.withValues(alpha: 0.45),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              ),
+            ),
+          );
+
+          final statusLine = Text(
+            !notificationsAllowed
+                ? 'Notifications are disabled in system settings.'
+                : defaultBlockId == null
+                    ? 'Set a default sector for supply-day reminders.'
+                    : isDefault
+                        ? 'Reminders are scheduled for this sector.'
+                        : 'Tap Set as Default to switch reminder sector.',
+            style: TextStyle(
+              color: !notificationsAllowed
+                  ? const Color(0xFFB45309)
+                  : AppColors.waterMuted,
+              fontSize: 11,
+              height: 1.35,
+            ),
+          );
+
+          // Temporary QA panel (Test bell / Cancel) removed after successful verification.
+          // Restore from git history if you need scheduleTestNotification again.
+
           if (stacked) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -395,14 +559,31 @@ class _BlockSelectorCard extends StatelessWidget {
                 const _BlockSelectorCopy(),
                 const SizedBox(height: 10),
                 selector,
+                const SizedBox(height: 10),
+                defaultButton,
+                const SizedBox(height: 6),
+                statusLine,
               ],
             );
           }
 
-          return Row(
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Expanded(child: _BlockSelectorCopy()),
-              selector,
+              Row(
+                children: [
+                  const Expanded(child: _BlockSelectorCopy()),
+                  selector,
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  defaultButton,
+                  const SizedBox(width: 10),
+                  Expanded(child: statusLine),
+                ],
+              ),
             ],
           );
         },

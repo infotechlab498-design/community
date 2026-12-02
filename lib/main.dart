@@ -4,11 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 
 import 'core/constants/app_strings.dart';
+import 'core/notifications/notification_bootstrap.dart';
 import 'core/theme/app_theme.dart';
 import 'core/web/web_app_shell.dart';
 import 'features/splash/splash_screen.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Clean URLs for the website build (no-op impact on mobile UX).
@@ -28,15 +29,43 @@ void main() {
     );
   }
 
+  await NotificationBootstrap.instance.initialize();
+
   runApp(const CommunityHubApp());
 }
 
-class CommunityHubApp extends StatelessWidget {
+class CommunityHubApp extends StatefulWidget {
   const CommunityHubApp({super.key});
+
+  @override
+  State<CommunityHubApp> createState() => _CommunityHubAppState();
+}
+
+class _CommunityHubAppState extends State<CommunityHubApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      NotificationBootstrap.instance.onAppResumed();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: NotificationBootstrap.instance.navigatorKey,
       title: AppStrings.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,

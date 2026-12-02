@@ -17,6 +17,7 @@ void main() {
           definedBaseUrl: 'http://192.168.1.10:5162',
           isRelease: false,
           isAndroid: false,
+          useLocalApi: true,
         ),
         'http://192.168.1.10:5162',
       );
@@ -53,23 +54,47 @@ void main() {
       expect(url.startsWith('https://'), isTrue);
     });
 
-    test('debug Android uses emulator loopback', () {
+    test('debug without USE_LOCAL_API uses production (physical device safe)',
+        () {
       expect(
         ApiConfig.resolveBaseUrl(
           definedBaseUrl: '',
           isRelease: false,
           isAndroid: true,
+          useLocalApi: false,
         ),
-        ApiConfig.androidEmulatorBaseUrl,
+        ApiConfig.productionBaseUrl,
       );
-    });
-
-    test('debug non-Android uses localhost', () {
       expect(
         ApiConfig.resolveBaseUrl(
           definedBaseUrl: '',
           isRelease: false,
           isAndroid: false,
+          useLocalApi: false,
+        ),
+        ApiConfig.productionBaseUrl,
+      );
+    });
+
+    test('debug Android with USE_LOCAL_API uses emulator loopback', () {
+      expect(
+        ApiConfig.resolveBaseUrl(
+          definedBaseUrl: '',
+          isRelease: false,
+          isAndroid: true,
+          useLocalApi: true,
+        ),
+        ApiConfig.androidEmulatorBaseUrl,
+      );
+    });
+
+    test('debug non-Android with USE_LOCAL_API uses localhost', () {
+      expect(
+        ApiConfig.resolveBaseUrl(
+          definedBaseUrl: '',
+          isRelease: false,
+          isAndroid: false,
+          useLocalApi: true,
         ),
         ApiConfig.localDevBaseUrl,
       );

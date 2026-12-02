@@ -48,26 +48,46 @@ class ApiClient {
 
   Future<void> clearToken() => _storage.delete(key: tokenKey);
 
-  Future<dynamic> get(String path, {bool auth = false}) =>
-      _send('GET', path, auth: auth);
+  Future<dynamic> get(
+    String path, {
+    bool auth = false,
+    Map<String, String>? headers,
+  }) =>
+      _send('GET', path, auth: auth, extraHeaders: headers);
 
-  Future<dynamic> post(String path, {Object? body, bool auth = false}) =>
-      _send('POST', path, body: body, auth: auth);
+  Future<dynamic> post(
+    String path, {
+    Object? body,
+    bool auth = false,
+    Map<String, String>? headers,
+  }) =>
+      _send('POST', path, body: body, auth: auth, extraHeaders: headers);
 
-  Future<dynamic> put(String path, {Object? body, bool auth = false}) =>
-      _send('PUT', path, body: body, auth: auth);
+  Future<dynamic> put(
+    String path, {
+    Object? body,
+    bool auth = false,
+    Map<String, String>? headers,
+  }) =>
+      _send('PUT', path, body: body, auth: auth, extraHeaders: headers);
 
-  Future<dynamic> delete(String path, {bool auth = false}) =>
-      _send('DELETE', path, auth: auth);
+  Future<dynamic> delete(
+    String path, {
+    bool auth = false,
+    Map<String, String>? headers,
+  }) =>
+      _send('DELETE', path, auth: auth, extraHeaders: headers);
 
   Future<dynamic> _send(
     String method,
     String path, {
     Object? body,
     required bool auth,
+    Map<String, String>? extraHeaders,
   }) async {
     final headers = <String, String>{'Accept': 'application/json'};
     if (body != null) headers['Content-Type'] = 'application/json';
+    if (extraHeaders != null) headers.addAll(extraHeaders);
 
     if (auth) {
       final token = await readToken();

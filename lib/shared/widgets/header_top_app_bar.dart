@@ -3,12 +3,15 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_assets.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/responsive/layout_breakpoints.dart';
+import '../../data/repositories/device_notifications_repository.dart';
+import '../../features/updates/notification_inbox_screen.dart';
 
 /// Context-aware app bar for Scaffold slots (correct preferred height on website).
 PreferredSizeWidget? buildHeaderTopAppBar(
   BuildContext context, {
   bool showBackButton = false,
   VoidCallback? onBackPressed,
+  bool showNotificationBell = true,
 }) {
   final website = LayoutBreakpoints.useWebsiteLayout(context);
   if (website && !showBackButton) {
@@ -21,19 +24,22 @@ PreferredSizeWidget? buildHeaderTopAppBar(
     showBackButton: showBackButton,
     onBackPressed: onBackPressed,
     websiteStyle: website,
+    showNotificationBell: showNotificationBell && !showBackButton,
   );
 }
 
-class HeaderTopAppBar extends StatelessWidget implements PreferredSizeWidget {
+class HeaderTopAppBar extends StatefulWidget implements PreferredSizeWidget {
   final bool showBackButton;
   final VoidCallback? onBackPressed;
   final bool websiteStyle;
+  final bool showNotificationBell;
 
   const HeaderTopAppBar({
     super.key,
     this.showBackButton = false,
     this.onBackPressed,
     this.websiteStyle = false,
+    this.showNotificationBell = false,
   });
 
   @override
@@ -41,8 +47,31 @@ class HeaderTopAppBar extends StatelessWidget implements PreferredSizeWidget {
       Size.fromHeight(websiteStyle && showBackButton ? 56 : 66);
 
   @override
+  State<HeaderTopAppBar> createState() => _HeaderTopAppBarState();
+}
+
+class _HeaderTopAppBarState extends State<HeaderTopAppBar> {
+  int _unread = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.showNotificationBell) {
+      _refreshUnread();
+    }
+  }
+
+  Future<void> _refreshUnread() async {
+    try {
+      final count = await DeviceNotificationsRepository().unreadCount();
+      if (!mounted) return;
+      setState(() => _unread = count);
+    } catch (_) {}
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (websiteStyle && showBackButton) {
+    if (widget.websiteStyle && widget.showBackButton) {
       return SafeArea(
         bottom: false,
         child: Container(
@@ -52,7 +81,7 @@ class HeaderTopAppBar extends StatelessWidget implements PreferredSizeWidget {
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
             onPressed:
-                onBackPressed ?? () => Navigator.of(context).maybePop(),
+                widget.onBackPressed ?? () => Navigator.of(context).maybePop(),
             icon: const Icon(Icons.arrow_back_rounded, size: 20),
             label: const Text('Back'),
             style: TextButton.styleFrom(foregroundColor: AppColors.textDark),
@@ -61,7 +90,7 @@ class HeaderTopAppBar extends StatelessWidget implements PreferredSizeWidget {
       );
     }
 
-    // Existing mobile app bar — preserved.
+    // Existing mobile app bar — preserved, with optional unread bell.
     return SafeArea(
       bottom: false,
       child: Container(
@@ -71,7 +100,7 @@ class HeaderTopAppBar extends StatelessWidget implements PreferredSizeWidget {
         child: Stack(
           alignment: Alignment.center,
           children: [
-            if (showBackButton)
+            if (widget.showBackButton)
               Align(
                 alignment: Alignment.centerLeft,
                 child: IconButton(
@@ -82,7 +111,7 @@ class HeaderTopAppBar extends StatelessWidget implements PreferredSizeWidget {
                   ),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
-                  onPressed: onBackPressed ??
+                  onPressed: widget.onBackPressed ??
                       () => Navigator.of(context).maybePop(),
                 ),
               ),
@@ -100,6 +129,30 @@ class HeaderTopAppBar extends StatelessWidget implements PreferredSizeWidget {
                 ),
               ),
             ),
+            if (widget.showNotificationBell)
+              Align(
+                alignment: Alignment.centerRight,
+                child: IconButton(
+                  tooltip: 'Notifications',
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            const NotificationInboxScreen(showBackButton: true),
+                      ),
+                    );
+                    _refreshUnread();
+                  },
+                  icon: Badge(
+                    isLabelVisible: _unread > 0,
+                    label: Text(_unread > 99 ? '99+' : '$_unread'),
+                    child: const Icon(
+                      Icons.notifications_none_rounded,
+                      color: AppColors.textDark,
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

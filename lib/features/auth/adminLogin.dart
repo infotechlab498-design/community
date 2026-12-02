@@ -233,6 +233,10 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                   if (value == null || value.isEmpty) {
                     return 'Please enter your password.';
                   }
+                  // Matches AdminLoginRequest [MinLength(8)] on the API.
+                  if (value.length < 8) {
+                    return 'Password must be at least 8 characters.';
+                  }
 
                   return null;
                 },

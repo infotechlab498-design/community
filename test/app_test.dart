@@ -18,6 +18,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _blocksJson = [
   {'id': 'A', 'name': 'Block A'},
@@ -253,6 +254,10 @@ void main() {
   });
 
   group('Widgets', () {
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+    });
+
     testWidgets('HeaderTopAppBar renders', (tester) async {
       await tester.pumpWidget(const MaterialApp(home: Scaffold(appBar: HeaderTopAppBar())));
       expect(find.byType(HeaderTopAppBar), findsOneWidget);

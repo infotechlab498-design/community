@@ -4,7 +4,7 @@ import '../../core/constants/app_assets.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
 import '../contacts/contacts_screen.dart';
 import '../gym/gym_timing_screen.dart';
-import '../updates/official_updates_screen.dart';
+import '../updates/notification_inbox_screen.dart';
 import '../water/water_timing_screen.dart';
 import '../water/water_supply_screen.dart';
 import '../shuttle/shuttle_service_screen.dart';
@@ -474,7 +474,7 @@ class HomeScreen extends StatelessWidget {
                 Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) =>
-                        const OfficialUpdatesScreen(showBackButton: true),
+                        const NotificationInboxScreen(showBackButton: true),
                   ),
                 );
               },
@@ -607,7 +607,7 @@ class HomeScreen extends StatelessWidget {
                       Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) =>
-                              const OfficialUpdatesScreen(showBackButton: true),
+                              const NotificationInboxScreen(showBackButton: true),
                         ),
                       );
                     },

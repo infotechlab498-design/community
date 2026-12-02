@@ -8,14 +8,20 @@ import 'package:community/features/more/more_screen.dart';
 import 'package:community/features/shuttle/shuttle_service_screen.dart';
 import 'package:community/features/water/water_supply_screen.dart';
 import 'package:community/features/water/water_timing_screen.dart';
+import 'package:community/core/notifications/notification_bootstrap.dart';
 import 'package:community/features/website/web_home_page.dart';
 import 'package:community/features/website/website_frame.dart';
 import 'package:community/features/main_shell/shell_navigation.dart';
 
 class MainShellScreen extends StatefulWidget {
   final int initialTabIndex;
+  final String? initialWaterBlockId;
 
-  const MainShellScreen({super.key, this.initialTabIndex = 0});
+  const MainShellScreen({
+    super.key,
+    this.initialTabIndex = 0,
+    this.initialWaterBlockId,
+  });
 
   static MainShellScreenState? of(BuildContext context) {
     return context.findAncestorStateOfType<MainShellScreenState>();
@@ -27,6 +33,7 @@ class MainShellScreen extends StatefulWidget {
 
 class MainShellScreenState extends State<MainShellScreen> {
   late int _currentIndex;
+  String? _waterBlockId;
 
   int get currentIndex => _currentIndex;
 
@@ -34,8 +41,18 @@ class MainShellScreenState extends State<MainShellScreen> {
   void initState() {
     super.initState();
     _currentIndex = widget.initialTabIndex;
+    _waterBlockId = widget.initialWaterBlockId;
     ShellNavigation.instance.setIndex(_currentIndex);
     ShellNavigation.instance.addListener(_onShellNav);
+    NotificationBootstrap.instance.bindShellReady(_onNotificationNavigate);
+  }
+
+  void _onNotificationNavigate(int tab, {String? blockId}) {
+    if (!mounted) return;
+    if (blockId != null) {
+      setState(() => _waterBlockId = blockId);
+    }
+    switchTab(tab);
   }
 
   void _onShellNav() {
@@ -67,7 +84,10 @@ class MainShellScreenState extends State<MainShellScreen> {
           ? WebHomePage(onNavigateToTab: switchTab)
           : HomeScreen(onNavigateToTab: switchTab),
       WaterTimingScreen(isActive: _currentIndex == 1),
-      const WaterSupplyScreen(),
+      WaterSupplyScreen(
+        key: ValueKey('water-supply-${_waterBlockId ?? 'none'}'),
+        initialBlockId: _waterBlockId,
+      ),
       const ShuttleServiceScreen(),
       MoreScreen(showBackButton: false, websiteLayout: website),
     ];
