@@ -17,6 +17,8 @@ public class ApplicationDbContext : DbContext
 
     public DbSet<WaterSchedule> WaterSchedules => Set<WaterSchedule>();
 
+    public DbSet<WaterSupplySociety> WaterSupplySocieties => Set<WaterSupplySociety>();
+
     public DbSet<WaterSupplyBlock> WaterSupplyBlocks => Set<WaterSupplyBlock>();
 
     public DbSet<WaterSupplySchedule> WaterSupplySchedules => Set<WaterSupplySchedule>();
@@ -81,19 +83,41 @@ public class ApplicationDbContext : DbContext
             entity.Property(x => x.Status).HasMaxLength(10).IsRequired();
         });
 
+        modelBuilder.Entity<WaterSupplySociety>(entity =>
+        {
+            entity.ToTable("WaterSupplySocieties");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).HasMaxLength(20);
+            entity.Property(x => x.Name).HasMaxLength(100).IsRequired();
+        });
+
         modelBuilder.Entity<WaterSupplyBlock>(entity =>
         {
             entity.ToTable("WaterSupplyBlocks");
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Id).HasMaxLength(10);
+            entity.Property(x => x.SocietyId).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.Letter).HasMaxLength(1).IsRequired();
             entity.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            entity.HasIndex(x => new { x.SocietyId, x.Letter }).IsUnique();
+
+            entity.HasOne(x => x.Society)
+                .WithMany(x => x.Blocks)
+                .HasForeignKey(x => x.SocietyId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<WaterSupplySchedule>(entity =>
         {
             entity.ToTable("WaterSupplySchedules");
             entity.HasKey(x => x.Id);
-            entity.HasIndex(x => new { x.Year, x.Month }).IsUnique();
+            entity.Property(x => x.SocietyId).HasMaxLength(20).IsRequired();
+            entity.HasIndex(x => new { x.SocietyId, x.Year, x.Month }).IsUnique();
+
+            entity.HasOne(x => x.Society)
+                .WithMany(x => x.Schedules)
+                .HasForeignKey(x => x.SocietyId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<WaterSupplyDay>(entity =>

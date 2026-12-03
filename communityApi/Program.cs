@@ -199,7 +199,8 @@ using (var scope = app.Services.CreateScope())
     }
 
     await SeedWaterScheduleAsync(db, logger);
-    await SeedWaterSupplyBlocksAsync(db, logger);
+    await SeedWaterSupplySocietiesAndBlocksAsync(db, logger);
+    // Societies/blocks must exist before content seeder creates schedule day-blocks.
     await CommunityContentSeeder.SeedAsync(db, logger);
     await NotificationTemplateSeeder.SeedAsync(db, logger);
 }
@@ -257,35 +258,83 @@ static async Task SeedWaterScheduleAsync(
     }
 }
 
-static async Task SeedWaterSupplyBlocksAsync(
+static async Task SeedWaterSupplySocietiesAndBlocksAsync(
     ApplicationDbContext db,
     ILogger logger)
 {
-    WaterSupplyBlock[] initialBlocks =
+    WaterSupplySociety[] societies =
     [
-        new() { Id = "A", Name = "Block A" },
-        new() { Id = "B", Name = "Block B" },
-        new() { Id = "C", Name = "Block C" },
-        new() { Id = "E", Name = "Block E" }
+        new() { Id = "oleander", Name = "Oleander" },
+        new() { Id = "lilly", Name = "Lilly" },
     ];
 
-    var existingIds = await db.WaterSupplyBlocks
+    var existingSocietyIds = await db.WaterSupplySocieties
         .Select(x => x.Id)
         .ToListAsync();
 
-    var missing = initialBlocks
-        .Where(block => !existingIds.Contains(block.Id))
+    var missingSocieties = societies
+        .Where(s => !existingSocietyIds.Contains(s.Id))
         .ToList();
 
-    if (missing.Count == 0)
+    if (missingSocieties.Count > 0)
+    {
+        db.WaterSupplySocieties.AddRange(missingSocieties);
+        await db.SaveChangesAsync();
+        logger.LogInformation(
+            "Stored {Count} water supply societies.",
+            missingSocieties.Count);
+    }
+
+    // Oleander: A–E. Lilly: A/B/C/E (no Block D) — calendars stay society-scoped.
+    var desiredBlocks = new List<WaterSupplyBlock>();
+    foreach (var society in societies)
+    {
+        var prefix = society.Id == "oleander" ? "OLE" : "LIL";
+        var letters = WaterSupplyService.LettersForSociety(society.Id);
+        foreach (var letter in letters)
+        {
+            desiredBlocks.Add(new WaterSupplyBlock
+            {
+                Id = $"{prefix}-{letter}",
+                SocietyId = society.Id,
+                Letter = letter,
+                Name = $"{society.Name} Block {letter}",
+            });
+        }
+    }
+
+    // Remove legacy Lilly D if present (and any day assignments that reference it).
+    var lillyD = await db.WaterSupplyBlocks
+        .FirstOrDefaultAsync(b => b.Id == "LIL-D");
+    if (lillyD is not null)
+    {
+        var dayLinks = await db.WaterSupplyDayBlocks
+            .Where(x => x.BlockId == "LIL-D")
+            .ToListAsync();
+        if (dayLinks.Count > 0)
+            db.WaterSupplyDayBlocks.RemoveRange(dayLinks);
+        db.WaterSupplyBlocks.Remove(lillyD);
+        await db.SaveChangesAsync();
+        logger.LogInformation("Removed legacy Lilly Block D (LIL-D).");
+    }
+
+    var existingBlockIds = await db.WaterSupplyBlocks
+        .Select(x => x.Id)
+        .ToListAsync();
+
+    var missingBlocks = desiredBlocks
+        .Where(b => !existingBlockIds.Contains(b.Id))
+        .ToList();
+
+    if (missingBlocks.Count == 0)
         return;
 
-    db.WaterSupplyBlocks.AddRange(missing);
+    db.WaterSupplyBlocks.AddRange(missingBlocks);
     await db.SaveChangesAsync();
 
     logger.LogInformation(
         "Stored {Count} water supply blocks.",
-        missing.Count);
+        missingBlocks.Count);
 }
 
 static bool IsDuplicateAdminEmail(DbUpdateException exception) =>

@@ -672,12 +672,25 @@ namespace communityApi.Migrations
                         .HasMaxLength(10)
                         .HasColumnType("nvarchar(10)");
 
+                    b.Property<string>("Letter")
+                        .IsRequired()
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("SocietyId")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("SocietyId", "Letter")
+                        .IsUnique();
 
                     b.ToTable("WaterSupplyBlocks", (string)null);
                 });
@@ -739,6 +752,11 @@ namespace communityApi.Migrations
                     b.Property<DateTime?>("PublishedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("SocietyId")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -747,10 +765,26 @@ namespace communityApi.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Year", "Month")
+                    b.HasIndex("SocietyId", "Year", "Month")
                         .IsUnique();
 
                     b.ToTable("WaterSupplySchedules", (string)null);
+                });
+
+            modelBuilder.Entity("Community.Api.Models.WaterSupply.WaterSupplySociety", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("WaterSupplySocieties", (string)null);
                 });
 
             modelBuilder.Entity("Community.Api.Models.Notifications.DeviceNotification", b =>
@@ -807,6 +841,17 @@ namespace communityApi.Migrations
                     b.Navigation("Route");
                 });
 
+            modelBuilder.Entity("Community.Api.Models.WaterSupply.WaterSupplyBlock", b =>
+                {
+                    b.HasOne("Community.Api.Models.WaterSupply.WaterSupplySociety", "Society")
+                        .WithMany("Blocks")
+                        .HasForeignKey("SocietyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Society");
+                });
+
             modelBuilder.Entity("Community.Api.Models.WaterSupply.WaterSupplyDay", b =>
                 {
                     b.HasOne("Community.Api.Models.WaterSupply.WaterSupplySchedule", "Schedule")
@@ -837,6 +882,17 @@ namespace communityApi.Migrations
                     b.Navigation("Day");
                 });
 
+            modelBuilder.Entity("Community.Api.Models.WaterSupply.WaterSupplySchedule", b =>
+                {
+                    b.HasOne("Community.Api.Models.WaterSupply.WaterSupplySociety", "Society")
+                        .WithMany("Schedules")
+                        .HasForeignKey("SocietyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Society");
+                });
+
             modelBuilder.Entity("Community.Api.Models.Notifications.NotificationCampaign", b =>
                 {
                     b.Navigation("Deliveries");
@@ -864,6 +920,13 @@ namespace communityApi.Migrations
             modelBuilder.Entity("Community.Api.Models.WaterSupply.WaterSupplySchedule", b =>
                 {
                     b.Navigation("Days");
+                });
+
+            modelBuilder.Entity("Community.Api.Models.WaterSupply.WaterSupplySociety", b =>
+                {
+                    b.Navigation("Blocks");
+
+                    b.Navigation("Schedules");
                 });
 #pragma warning restore 612, 618
         }
