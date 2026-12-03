@@ -80,12 +80,17 @@ class WaterSupplyNotificationScheduler {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final dates = <DateTime>[];
+    final societyId = societyIdFromBlockId(blockId) ??
+        await _prefs.getDefaultSocietyId() ??
+        'lilly';
+    final composite = migrateLegacyBlockId(blockId) ?? blockId;
 
     for (var offset = 0; offset <= monthsAhead; offset++) {
       final cursor = DateTime(today.year, today.month + offset, 1);
       WaterSupplyMonth? month;
       try {
         month = await _repository.fetchPublishedMonth(
+          societyId,
           cursor.year,
           cursor.month,
         );
@@ -97,7 +102,7 @@ class WaterSupplyNotificationScheduler {
       for (var day = 1; day <= month.daysInMonth; day++) {
         final date = DateTime(month.year, month.month, day);
         if (date.isBefore(today)) continue;
-        if (month.activeBlocksOn(date).contains(blockId)) {
+        if (month.activeBlocksOn(date).contains(composite)) {
           dates.add(date);
         }
       }

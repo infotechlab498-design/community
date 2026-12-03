@@ -76,7 +76,7 @@ void main() {
       );
     });
 
-    test('debug Android with USE_LOCAL_API uses emulator loopback', () {
+    test('debug Android with USE_LOCAL_API uses host loopback', () {
       expect(
         ApiConfig.resolveBaseUrl(
           definedBaseUrl: '',

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/services/auth_service.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
-import '../auth/adminLogin.dart';
+import '../auth/admin_login.dart';
 import 'screens/admin_contacts_screen.dart';
 import 'screens/admin_gym_screen.dart';
 import 'screens/admin_hospitals_screen.dart';

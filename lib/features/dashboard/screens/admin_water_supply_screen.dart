@@ -19,6 +19,8 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
   static const List<String> _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   final WaterSupplyRepository _repository = WaterSupplyRepository();
+  List<WaterSupplySociety> _societies = const [];
+  String _societyId = 'lilly';
   late DateTime _month;
   List<WaterBlock> _blocks = const [];
   final Map<int, Set<String>> _days = {};
@@ -33,38 +35,72 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
 
   bool get _editable => _status != _MonthStatus.published && !_busy;
 
+  String get _societyName {
+    for (final s in _societies) {
+      if (s.id == _societyId) return s.name;
+    }
+    return _societyId;
+  }
+
   @override
   void initState() {
     super.initState();
     final now = DateTime.now();
     _month = DateTime(now.year, now.month);
-    _load();
+    _load(reloadSocieties: true);
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool reloadSocieties = false}) async {
     final requestId = ++_requestId;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      if (_blocks.isEmpty) {
-        final blocks = await _repository.fetchBlocks();
+      if (reloadSocieties || _societies.isEmpty) {
+        final societies = await _repository.fetchSocieties();
         if (!mounted || requestId != _requestId) return;
-        _blocks = blocks;
+        _societies = societies;
+        if (!_societies.any((s) => s.id == _societyId) &&
+            _societies.isNotEmpty) {
+          _societyId = _societies.first.id;
+        }
       }
-      final data = await _repository.fetchAdminMonth(_month.year, _month.month);
+
+      final blocks = await _repository.fetchBlocks(societyId: _societyId);
+      if (!mounted || requestId != _requestId) return;
+      _blocks = WaterBlock.ensureComplete(_societyId, blocks);
+
+      final data = await _repository.fetchAdminMonth(
+        _societyId,
+        _month.year,
+        _month.month,
+      );
       if (!mounted || requestId != _requestId) return;
       setState(() {
         _days.clear();
         for (var day = 1; day <= _daysInMonth; day++) {
-          final blocks = data?.activeBlocksOn(DateTime(_month.year, _month.month, day));
-          _days[day] = {...?blocks};
+          final dayBlocks =
+              data?.activeBlocksOn(DateTime(_month.year, _month.month, day));
+          // Unset days stay empty (serialized as [] / no block ids — null assignment).
+          _days[day] = {
+            for (final id in dayBlocks ?? const <String>{})
+              WaterSupplyMonth.compositeBlockId(_societyId, id),
+          };
         }
-        if (data != null && data.blocks.isNotEmpty) _blocks = data.blocks;
+        _blocks = WaterBlock.ensureComplete(
+          _societyId,
+          data?.blocks.isNotEmpty == true ? data!.blocks : _blocks,
+        );
+        final hasAssignments =
+            _days.values.any((blocks) => blocks.isNotEmpty);
         _status = data == null
             ? _MonthStatus.notCreated
-            : (data.isPublished ? _MonthStatus.published : _MonthStatus.draft);
+            : data.isPublished
+                ? _MonthStatus.published
+                : hasAssignments
+                    ? _MonthStatus.draft
+                    : _MonthStatus.notCreated;
         _dirty = false;
         _loading = false;
       });
@@ -79,6 +115,24 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
         _error = e is ApiException ? e.message : 'Could not load this month.';
       });
     }
+  }
+
+  Future<void> _selectSociety(String societyId) async {
+    if (societyId == _societyId) return;
+    if (_dirty &&
+        !await _confirm(
+          'Discard changes?',
+          'Unsaved changes for $_societyName will be lost.',
+          'Discard',
+        )) {
+      return;
+    }
+    setState(() {
+      _societyId = societyId;
+      _blocks = const [];
+      _dirty = false;
+    });
+    await _load();
   }
 
   Future<void> _shiftMonth(int delta) async {
@@ -113,6 +167,8 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
   }
 
   WaterSupplyMonth _buildMonth() => WaterSupplyMonth(
+        societyId: _societyId,
+        societyName: _societyName,
         year: _month.year,
         month: _month.month,
         isPublished: false,
@@ -132,7 +188,12 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
         _status = _MonthStatus.draft;
         _dirty = false;
       });
-      if (!quiet) showAdminSuccess(context, 'Draft saved. Residents will not see it until you publish.');
+      if (!quiet) {
+        showAdminSuccess(
+          context,
+          'Draft saved for $_societyName. Residents will not see it until you publish.',
+        );
+      }
       return true;
     } catch (e) {
       if (mounted) handleAdminError(context, e);
@@ -143,16 +204,23 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
   }
 
   Future<void> _publish() async {
-    if (!await _confirm('Publish month?', 'Residents will see this schedule immediately.', 'Publish')) {
+    if (!await _confirm(
+      'Publish month?',
+      'Residents of $_societyName will see this schedule immediately.',
+      'Publish',
+    )) {
       return;
     }
     if ((_dirty || _status == _MonthStatus.notCreated) && !await _saveDraft(quiet: true)) return;
     setState(() => _busy = true);
     try {
-      await _repository.publish(_month.year, _month.month);
+      await _repository.publish(_societyId, _month.year, _month.month);
       if (!mounted) return;
       setState(() => _status = _MonthStatus.published);
-      showAdminSuccess(context, '${waterMonthName(_month.month)} ${_month.year} published.');
+      showAdminSuccess(
+        context,
+        '$_societyName · ${waterMonthName(_month.month)} ${_month.year} published.',
+      );
     } catch (e) {
       if (mounted) handleAdminError(context, e);
     } finally {
@@ -161,12 +229,16 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
   }
 
   Future<void> _unpublish() async {
-    if (!await _confirm('Unpublish month?', 'Residents will no longer see this schedule until you publish again.', 'Unpublish')) {
+    if (!await _confirm(
+      'Unpublish month?',
+      'Residents of $_societyName will no longer see this schedule until you publish again.',
+      'Unpublish',
+    )) {
       return;
     }
     setState(() => _busy = true);
     try {
-      await _repository.unpublish(_month.year, _month.month);
+      await _repository.unpublish(_societyId, _month.year, _month.month);
       if (!mounted) return;
       setState(() => _status = _MonthStatus.draft);
       showAdminSuccess(context, 'Month moved back to draft. You can edit it now.');
@@ -181,13 +253,39 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: adminBackground,
-      appBar: buildAdminAppBar('Water Supply', onRefresh: _loading || _busy ? null : _load),
+      appBar: buildAdminAppBar('Water Supply', onRefresh: _loading || _busy ? null : () => _load(reloadSocieties: true)),
       body: Column(
         children: [
+          _buildSocietyBar(),
           _buildMonthBar(),
           Expanded(child: _buildBody()),
           if (!_loading && _error == null) _buildActions(),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSocietyBar() {
+    if (_societies.isEmpty) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      child: SegmentedButton<String>(
+        segments: [
+          for (final society in _societies)
+            ButtonSegment<String>(
+              value: society.id,
+              label: Text(society.name),
+            ),
+        ],
+        selected: {_societyId},
+        onSelectionChanged: _busy
+            ? null
+            : (next) {
+                if (next.isEmpty) return;
+                _selectSociety(next.first);
+              },
       ),
     );
   }
@@ -229,7 +327,7 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
     if (_error != null) {
       return ListView(
         padding: const EdgeInsets.all(16),
-        children: [ErrorStateView(message: _error!, onRetry: _load)],
+        children: [ErrorStateView(message: _error!, onRetry: () => _load(reloadSocieties: true))],
       );
     }
     if (_blocks.isEmpty) {
@@ -253,8 +351,8 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
             child: Text(
               _status == _MonthStatus.published
-                  ? 'This month is published. Unpublish it to make changes.'
-                  : 'Tap the blocks that receive water on each date, then save or publish.',
+                  ? '$_societyName is published. Unpublish it to make changes.'
+                  : 'Tap the blocks that receive water on each date for $_societyName, then save or publish.',
               style: const TextStyle(color: Colors.black54, fontSize: 13),
             ),
           );
@@ -293,7 +391,7 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
                   children: [
                     for (final block in _blocks)
                       FilterChip(
-                        label: Text(block.id),
+                        label: Text(block.chipLabel),
                         tooltip: block.name,
                         selected: active.contains(block.id),
                         selectedColor: const Color(0xFFCFF5E5),

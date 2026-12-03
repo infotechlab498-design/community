@@ -3,7 +3,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
-import '../auth/adminLogin.dart';
+import '../auth/admin_login.dart';
 import '../contacts/contacts_screen.dart';
 import '../gym/gym_timing_screen.dart';
 import '../help/help_screen.dart';

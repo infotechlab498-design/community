@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/network/api_client.dart';
-import '../auth/adminLogin.dart';
+import '../auth/admin_login.dart';
 
 const Color adminPrimary = Color(0xFF6038A8);
 const Color adminBackground = Color(0xFFF7F6FA);

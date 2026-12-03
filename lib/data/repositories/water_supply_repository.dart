@@ -6,25 +6,88 @@ class WaterSupplyRepository {
 
   final ApiClient _api;
 
-  Future<List<WaterBlock>> fetchBlocks() async {
-    final decoded = await _api.get('/api/water-supply/blocks');
-    if (decoded is! List) {
-      throw const ApiException('The API returned invalid water blocks.');
+  /// Built-in societies when the host has not deployed `/societies` yet.
+  static const List<WaterSupplySociety> fallbackSocieties = [
+    WaterSupplySociety(id: 'oleander', name: 'Oleander'),
+    WaterSupplySociety(id: 'lilly', name: 'Lilly'),
+  ];
+
+  Future<List<WaterSupplySociety>> fetchSocieties() async {
+    try {
+      final decoded = await _api.get('/api/water-supply/societies');
+      if (decoded is! List) {
+        throw const ApiException('The API returned invalid water societies.');
+      }
+      final items = decoded
+          .map((e) =>
+              WaterSupplySociety.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      if (items.isEmpty) return fallbackSocieties;
+      return items;
+    } on ApiException catch (e) {
+      // Production Somee host may not have the societies migration yet.
+      if (e.isNotFound) return fallbackSocieties;
+      rethrow;
     }
-    return decoded
-        .map((e) => WaterBlock(
-              id: (e as Map)['id'] as String,
-              name: e['name'] as String,
-            ))
-        .toList();
+  }
+
+  Future<List<WaterBlock>> fetchBlocks({String? societyId}) async {
+    final query = societyId == null || societyId.isEmpty
+        ? ''
+        : '?societyId=${Uri.encodeQueryComponent(societyId)}';
+    try {
+      final decoded = await _api.get('/api/water-supply/blocks$query');
+      if (decoded is! List) {
+        throw const ApiException('The API returned invalid water blocks.');
+      }
+      var blocks = decoded
+          .map((e) => WaterBlock.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+
+      // Legacy hosts return A–E with no societyId; treat them as Lilly.
+      blocks = blocks.map(_normalizeLegacyBlock).toList();
+
+      if (societyId != null && societyId.isNotEmpty) {
+        final sid = societyId.toLowerCase();
+        final scoped = blocks
+            .where((b) =>
+                b.societyId.isEmpty || b.societyId.toLowerCase() == sid)
+            .toList();
+        final societyAware = scoped
+            .where((b) => b.societyId.toLowerCase() == sid)
+            .toList();
+        // Always expose A–E (including D) for the selected society.
+        if (societyAware.isNotEmpty) {
+          return WaterBlock.ensureComplete(sid, societyAware);
+        }
+        // Legacy unscoped A/B/C/E → Lilly only; Oleander still gets A–E chips.
+        if (sid == 'lilly') {
+          return WaterBlock.ensureComplete(sid, scoped);
+        }
+        return WaterBlock.canonicalForSociety(sid);
+      }
+
+      return blocks;
+    } on ApiException catch (e) {
+      if (e.isNotFound && societyId != null && societyId.isNotEmpty) {
+        return WaterBlock.canonicalForSociety(societyId);
+      }
+      rethrow;
+    }
   }
 
   /// Published month for residents, or null when nothing is published yet.
-  Future<WaterSupplyMonth?> fetchPublishedMonth(int year, int month) async {
+  Future<WaterSupplyMonth?> fetchPublishedMonth(
+    String societyId,
+    int year,
+    int month,
+  ) async {
     try {
-      final decoded =
-          await _api.get('/api/water-supply/month?year=$year&month=$month');
-      return WaterSupplyMonth.fromJson(Map<String, dynamic>.from(decoded as Map));
+      final decoded = await _api.get(
+        '/api/water-supply/month?societyId=${Uri.encodeQueryComponent(societyId)}'
+        '&year=$year&month=$month',
+      );
+      return _monthFromJson(decoded, societyId);
     } on ApiException catch (e) {
       if (e.isNotFound) return null;
       rethrow;
@@ -32,12 +95,18 @@ class WaterSupplyRepository {
   }
 
   /// Admin view including drafts, or null when the month has no schedule yet.
-  Future<WaterSupplyMonth?> fetchAdminMonth(int year, int month) async {
+  Future<WaterSupplyMonth?> fetchAdminMonth(
+    String societyId,
+    int year,
+    int month,
+  ) async {
     try {
       final decoded = await _api.get(
-          '/api/admin/water-supply?year=$year&month=$month',
-          auth: true);
-      return WaterSupplyMonth.fromJson(Map<String, dynamic>.from(decoded as Map));
+        '/api/admin/water-supply?societyId=${Uri.encodeQueryComponent(societyId)}'
+        '&year=$year&month=$month',
+        auth: true,
+      );
+      return _monthFromJson(decoded, societyId);
     } on ApiException catch (e) {
       if (e is! SessionExpiredException && e.isNotFound) return null;
       rethrow;
@@ -45,20 +114,67 @@ class WaterSupplyRepository {
   }
 
   Future<void> saveDraft(WaterSupplyMonth month) => _api.put(
-        '/api/admin/water-supply?year=${month.year}&month=${month.month}',
+        '/api/admin/water-supply?societyId=${Uri.encodeQueryComponent(month.societyId)}'
+        '&year=${month.year}&month=${month.month}',
         auth: true,
         body: month.toSaveRequestJson(),
       );
 
-  Future<void> publish(int year, int month) => _api.post(
+  Future<void> publish(String societyId, int year, int month) => _api.post(
         '/api/admin/water-supply/publish',
         auth: true,
-        body: {'year': year, 'month': month},
+        body: {'societyId': societyId, 'year': year, 'month': month},
       );
 
-  Future<void> unpublish(int year, int month) => _api.post(
+  Future<void> unpublish(String societyId, int year, int month) => _api.post(
         '/api/admin/water-supply/unpublish',
         auth: true,
-        body: {'year': year, 'month': month},
+        body: {'societyId': societyId, 'year': year, 'month': month},
       );
+
+  WaterSupplyMonth _monthFromJson(dynamic decoded, String societyId) {
+    final month = WaterSupplyMonth.fromJson(
+      Map<String, dynamic>.from(decoded as Map),
+    );
+    final sid =
+        month.societyId.isNotEmpty ? month.societyId : societyId;
+    final normalizedBlocks = WaterBlock.ensureComplete(
+      sid,
+      month.blocks.map(_normalizeLegacyBlock),
+    );
+    final remappedDays = <DateTime, Set<String>>{};
+    for (final entry in month.activeBlocks.entries) {
+      remappedDays[entry.key] = {
+        for (final id in entry.value)
+          WaterSupplyMonth.compositeBlockId(sid, id),
+      };
+    }
+    return WaterSupplyMonth(
+      societyId: sid,
+      societyName: month.societyName,
+      year: month.year,
+      month: month.month,
+      isPublished: month.isPublished,
+      blocks: normalizedBlocks,
+      activeBlocks: remappedDays,
+    );
+  }
+
+  static WaterBlock _normalizeLegacyBlock(WaterBlock block) {
+    final migratedId = migrateLegacyBlockId(block.id) ?? block.id;
+    final society = block.societyId.isNotEmpty
+        ? block.societyId
+        : (societyIdFromBlockId(migratedId) ?? '');
+    final letter = block.letter.isNotEmpty
+        ? block.letter
+        : (migratedId.contains('-')
+            ? migratedId.split('-').last
+            : migratedId);
+    return WaterBlock(
+      id: migratedId,
+      name: block.name,
+      societyId: society,
+      letter: letter,
+    );
+  }
 }

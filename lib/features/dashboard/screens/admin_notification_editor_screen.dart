@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../../data/models/notification_models.dart';
+import '../../../data/models/water_supply_model.dart';
 import '../../../data/repositories/admin_notifications_repository.dart';
+import '../../../data/repositories/water_supply_repository.dart';
 import '../admin_common.dart';
 
 class AdminNotificationEditorScreen extends StatefulWidget {
@@ -17,6 +19,7 @@ class AdminNotificationEditorScreen extends StatefulWidget {
 class _AdminNotificationEditorScreenState
     extends State<AdminNotificationEditorScreen> {
   final _repo = AdminNotificationsRepository();
+  final _waterRepo = WaterSupplyRepository();
   final _title = TextEditingController();
   final _message = TextEditingController();
   final _description = TextEditingController();
@@ -28,6 +31,7 @@ class _AdminNotificationEditorScreenState
   bool _loadingTemplates = true;
   bool _saving = false;
   List<NotificationTemplateItem> _templates = const [];
+  List<WaterBlock> _availableBlocks = const [];
   NotificationTemplateItem? _selectedTemplate;
   String _category = 'General';
   String _scheduleType = 'Immediate';
@@ -51,6 +55,12 @@ class _AdminNotificationEditorScreenState
   Future<void> _bootstrap() async {
     try {
       final templates = await _repo.fetchTemplates();
+      List<WaterBlock> blocks = const [];
+      try {
+        blocks = await _waterRepo.fetchBlocks();
+      } catch (_) {
+        // Water blocks are optional for drafting; audience chips stay empty.
+      }
       final existing = widget.existing;
       if (existing != null) {
         _savedId = existing.id;
@@ -63,7 +73,10 @@ class _AdminNotificationEditorScreenState
         _category = existing.category;
         _scheduleType = existing.scheduleType;
         _audienceMode = existing.audience.mode;
-        _blocks.addAll(existing.audience.blockIds);
+        for (final id in existing.audience.blockIds) {
+          final migrated = migrateLegacyBlockId(id) ?? id;
+          _blocks.add(migrated);
+        }
         if (existing.recurrence.timeOfDay != null) {
           final parts = existing.recurrence.timeOfDay!.split(':');
           if (parts.length == 2) {
@@ -91,6 +104,7 @@ class _AdminNotificationEditorScreenState
       if (!mounted) return;
       setState(() {
         _templates = templates;
+        _availableBlocks = blocks;
         _loadingTemplates = false;
       });
       await _refreshAudience();
@@ -479,23 +493,32 @@ class _AdminNotificationEditorScreenState
         if (_audienceMode == 'Blocks')
           Wrap(
             spacing: 8,
-            children: ['A', 'B', 'C', 'E'].map((b) {
-              final selected = _blocks.contains(b);
-              return FilterChip(
-                label: Text('Block $b'),
-                selected: selected,
-                onSelected: (v) {
-                  setState(() {
-                    if (v) {
-                      _blocks.add(b);
-                    } else {
-                      _blocks.remove(b);
-                    }
-                  });
-                  _refreshAudience();
-                },
-              );
-            }).toList(),
+            runSpacing: 8,
+            children: _availableBlocks.isEmpty
+                ? [
+                    Text(
+                      'No water blocks loaded. Open Water Supply once or restart the API.',
+                      style: TextStyle(color: Colors.grey.shade700),
+                    ),
+                  ]
+                : _availableBlocks.map((block) {
+                    final selected = _blocks.contains(block.id);
+                    return FilterChip(
+                      label: Text(block.name),
+                      tooltip: block.id,
+                      selected: selected,
+                      onSelected: (v) {
+                        setState(() {
+                          if (v) {
+                            _blocks.add(block.id);
+                          } else {
+                            _blocks.remove(block.id);
+                          }
+                        });
+                        _refreshAudience();
+                      },
+                    );
+                  }).toList(),
           ),
         const SizedBox(height: 16),
         Text(

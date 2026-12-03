@@ -34,7 +34,9 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
   late final WaterSupplyRepository _repository =
       widget.repository ?? WaterSupplyRepository();
   final WaterNotificationPrefs _prefs = WaterNotificationPrefs();
+  List<WaterSupplySociety> _societies = const [];
   List<WaterBlock> _blocks = const [];
+  String? _selectedSocietyId;
   String? _selectedBlockId;
   String? _defaultBlockId;
   late DateTime _selectedMonth;
@@ -43,6 +45,7 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
   WaterSupplyMonth? _monthData;
   WaterMonthSchedule? _schedule;
   String? _errorMessage;
+  String? _emptyMessage;
   int _requestId = 0;
   bool _savingDefault = false;
   bool _notificationsAllowed = true;
@@ -57,15 +60,18 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
     super.initState();
     final today = _today;
     _selectedMonth = DateTime(today.year, today.month);
-    _selectedBlockId = widget.initialBlockId;
+    _selectedBlockId = migrateLegacyBlockId(widget.initialBlockId);
     _restoreDefaultAndLoad();
   }
 
   Future<void> _restoreDefaultAndLoad() async {
     String? saved;
+    String? savedSociety;
     var allowed = true;
     try {
+      await _prefs.migrateLegacyIfNeeded();
       saved = await _prefs.getDefaultBlockId();
+      savedSociety = await _prefs.getDefaultSocietyId();
       allowed =
           await LocalNotificationService.instance.areNotificationsEnabled();
     } catch (_) {
@@ -76,32 +82,51 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
       _defaultBlockId = saved;
       _notificationsAllowed = allowed;
       _selectedBlockId ??= saved;
+      _selectedSocietyId = savedSociety ??
+          societyIdFromBlockId(_selectedBlockId) ??
+          'lilly';
     });
-    await _load();
+    await _load(reloadBlocks: true);
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool reloadBlocks = false}) async {
     final requestId = ++_requestId;
     setState(() => _viewState = _ScheduleViewState.loading);
     try {
-      if (_blocks.isEmpty) {
-        final blocks = await _repository.fetchBlocks();
+      if (_societies.isEmpty) {
+        final societies = await _repository.fetchSocieties();
+        if (!mounted || requestId != _requestId) return;
+        _societies = societies;
+        _selectedSocietyId ??=
+            societies.isEmpty ? 'lilly' : societies.first.id;
+      }
+
+      final societyId = _selectedSocietyId ?? 'lilly';
+      if (reloadBlocks || _blocks.isEmpty) {
+        final blocks = await _repository.fetchBlocks(societyId: societyId);
         if (!mounted || requestId != _requestId) return;
         _blocks = blocks;
       }
+
       final month = await _repository.fetchPublishedMonth(
+        societyId,
         _selectedMonth.year,
         _selectedMonth.month,
       );
       if (!mounted || requestId != _requestId) return;
       setState(() {
         _monthData = month;
-        if (month != null && month.blocks.isNotEmpty) _blocks = month.blocks;
+        if (month != null && month.blocks.isNotEmpty) {
+          _blocks = WaterBlock.ensureComplete(societyId, month.blocks);
+        } else {
+          _blocks = WaterBlock.ensureComplete(societyId, _blocks);
+        }
+        // Keep selection only when it still belongs to this society; otherwise
+        // fall back to the saved default if it matches, else null (no auto-pick).
         if (!_blocks.any((b) => b.id == _selectedBlockId)) {
-          _selectedBlockId = _defaultBlockId != null &&
-                  _blocks.any((b) => b.id == _defaultBlockId)
-              ? _defaultBlockId
-              : (_blocks.isEmpty ? null : _blocks.first.id);
+          final defaultInSociety = _defaultBlockId != null &&
+              _blocks.any((b) => b.id == _defaultBlockId);
+          _selectedBlockId = defaultInSociety ? _defaultBlockId : null;
         }
         _applySchedule();
       });
@@ -129,6 +154,18 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
         _viewState = _ScheduleViewState.error;
       });
     }
+  }
+
+  Future<void> _selectSociety(String societyId) async {
+    if (societyId == _selectedSocietyId) return;
+    setState(() {
+      _selectedSocietyId = societyId;
+      _selectedBlockId = null;
+      _selectedDate = null;
+      _blocks = const [];
+    });
+    await _prefs.setDefaultSocietyId(societyId);
+    await _load(reloadBlocks: true);
   }
 
   Future<void> _setAsDefault() async {
@@ -169,6 +206,9 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
     await _prefs.setDefaultBlock(
       blockId: block.id,
       blockName: block.name,
+      societyId: block.societyId.isNotEmpty
+          ? block.societyId
+          : _selectedSocietyId,
     );
     await NotificationBootstrap.instance.scheduler.refresh();
 
@@ -191,11 +231,21 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
     for (final candidate in _blocks) {
       if (candidate.id == _selectedBlockId) block = candidate;
     }
-    if (month == null || block == null) {
+    if (block == null) {
       _schedule = null;
+      _emptyMessage =
+          'Select a block to view its water supply calendar.';
       _viewState = _ScheduleViewState.empty;
       return;
     }
+    if (month == null) {
+      _schedule = null;
+      _emptyMessage =
+          'There is currently no published water supply schedule for this month.';
+      _viewState = _ScheduleViewState.empty;
+      return;
+    }
+    _emptyMessage = null;
     DateTime? selected = _selectedDate;
     if (selected != null &&
         (selected.year != _selectedMonth.year ||
@@ -221,7 +271,7 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
       _selectedMonth.month + delta,
     );
     _selectedDate = null;
-    _load();
+    _load(reloadBlocks: false);
   }
 
   void _selectDate(DateTime date) {
@@ -271,6 +321,14 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
                             ),
                             child: Column(
                               children: [
+                                if (_societies.isNotEmpty) ...[
+                                  _SocietySelectorCard(
+                                    societies: _societies,
+                                    selectedSocietyId: _selectedSocietyId,
+                                    onSelect: _selectSociety,
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
                                 if (_blocks.isNotEmpty) ...[
                                   _BlockSelectorCard(
                                     blocks: _blocks,
@@ -289,9 +347,10 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
                                   monthLabel:
                                       '${waterMonthName(_selectedMonth.month)} ${_selectedMonth.year}',
                                   errorMessage: _errorMessage,
+                                  emptyMessage: _emptyMessage,
                                   selectedDate: _selectedDate,
                                   today: _today,
-                                  onRetry: _load,
+                                  onRetry: () => _load(reloadBlocks: true),
                                   onPreviousMonth: () => _shiftMonth(-1),
                                   onNextMonth: () => _shiftMonth(1),
                                   onSelectDate: _selectDate,
@@ -446,6 +505,82 @@ class _WaterServiceHeader extends StatelessWidget {
   }
 }
 
+class _SocietySelectorCard extends StatelessWidget {
+  final List<WaterSupplySociety> societies;
+  final String? selectedSocietyId;
+  final ValueChanged<String> onSelect;
+
+  const _SocietySelectorCard({
+    required this.societies,
+    required this.selectedSocietyId,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x14087A9C),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Society',
+            style: TextStyle(
+              color: AppColors.waterInk,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          SegmentedButton<String>(
+            segments: [
+              for (final society in societies)
+                ButtonSegment<String>(
+                  value: society.id,
+                  label: Text(society.name),
+                ),
+            ],
+            selected: {
+              ?selectedSocietyId,
+            },
+            onSelectionChanged: (next) {
+              if (next.isEmpty) return;
+              onSelect(next.first);
+            },
+            style: ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              foregroundColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
+                  return Colors.white;
+                }
+                return AppColors.waterInk;
+              }),
+              backgroundColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
+                  return AppColors.waterBlue;
+                }
+                return const Color(0xFFF1F5F9);
+              }),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _BlockSelectorCard extends StatelessWidget {
   final List<WaterBlock> blocks;
   final String? selectedBlockId;
@@ -491,7 +626,7 @@ class _BlockSelectorCard extends StatelessWidget {
             children: blocks
                 .map(
                   (block) => _BlockChip(
-                    label: block.id,
+                    label: block.chipLabel,
                     selected: block.id == selectedBlockId,
                     onTap: () => onSelect(block.id),
                   ),
@@ -679,6 +814,7 @@ class _ScheduleCard extends StatelessWidget {
   final WaterMonthSchedule? schedule;
   final String monthLabel;
   final String? errorMessage;
+  final String? emptyMessage;
   final DateTime? selectedDate;
   final DateTime today;
   final VoidCallback onRetry;
@@ -691,6 +827,7 @@ class _ScheduleCard extends StatelessWidget {
     required this.schedule,
     required this.monthLabel,
     required this.errorMessage,
+    this.emptyMessage,
     required this.selectedDate,
     required this.today,
     required this.onRetry,
@@ -750,9 +887,10 @@ class _ScheduleCard extends StatelessWidget {
                 onPrevious: onPreviousMonth,
                 onNext: onNextMonth,
               ),
-              const _MessageState(
+              _MessageState(
                 title: 'No schedule available',
-                message: 'There is currently no published water supply schedule for this month.',
+                message: emptyMessage ??
+                    'There is currently no published water supply schedule for this month.',
               ),
             ],
           ),
@@ -855,7 +993,7 @@ class _ScheduleHeader extends StatelessWidget {
           ),
           alignment: Alignment.center,
           child: Text(
-            schedule.block.id,
+            schedule.block.chipLabel,
             style: const TextStyle(
               color: Colors.white,
               fontSize: 16,

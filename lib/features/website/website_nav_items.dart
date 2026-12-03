@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
-import 'package:community/features/auth/adminLogin.dart';
+import 'package:community/features/auth/admin_login.dart';
 import 'package:community/features/contacts/contacts_screen.dart';
 import 'package:community/features/gym/gym_timing_screen.dart';
 import 'package:community/features/help/help_screen.dart';

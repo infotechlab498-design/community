@@ -59,22 +59,44 @@ void main() {
         year: 2026,
         month: 4,
         isPublished: true,
+        societyId: 'lilly',
         blocks: const [
-          WaterBlock(id: 'A', name: 'Block A'),
-          WaterBlock(id: 'B', name: 'Block B'),
+          WaterBlock(
+            id: 'LIL-A',
+            name: 'Lilly Block A',
+            societyId: 'lilly',
+            letter: 'A',
+          ),
+          WaterBlock(
+            id: 'LIL-B',
+            name: 'Lilly Block B',
+            societyId: 'lilly',
+            letter: 'B',
+          ),
         ],
         activeBlocks: {
-          DateTime(2026, 4, 3): {'A'},
-          DateTime(2026, 4, 10): {'A', 'B'},
-          DateTime(2026, 4, 17): {'B'},
+          DateTime(2026, 4, 3): {'LIL-A'},
+          DateTime(2026, 4, 10): {'LIL-A', 'LIL-B'},
+          DateTime(2026, 4, 17): {'LIL-B'},
         },
       );
 
-      expect(month.activeBlocksOn(DateTime(2026, 4, 3)).contains('A'), isTrue);
-      expect(month.activeBlocksOn(DateTime(2026, 4, 3)).contains('B'), isFalse);
-      expect(month.activeBlocksOn(DateTime(2026, 4, 10)).contains('A'), isTrue);
-      expect(month.scheduleFor(const WaterBlock(id: 'A', name: 'Block A')).openDays,
-          {3, 10});
+      expect(month.activeBlocksOn(DateTime(2026, 4, 3)).contains('LIL-A'), isTrue);
+      expect(month.activeBlocksOn(DateTime(2026, 4, 3)).contains('LIL-B'), isFalse);
+      expect(month.activeBlocksOn(DateTime(2026, 4, 10)).contains('LIL-A'), isTrue);
+      expect(
+        month
+            .scheduleFor(const WaterBlock(
+              id: 'LIL-A',
+              name: 'Lilly Block A',
+              societyId: 'lilly',
+              letter: 'A',
+            ))
+            .openDays,
+        {3, 10},
+      );
+      expect(societyIdFromBlockId('OLE-A'), 'oleander');
+      expect(migrateLegacyBlockId('A'), 'LIL-A');
     });
   });
 }

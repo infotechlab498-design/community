@@ -20,11 +20,17 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+const _societiesJson = [
+  {'id': 'oleander', 'name': 'Oleander'},
+  {'id': 'lilly', 'name': 'Lilly'},
+];
+
 const _blocksJson = [
-  {'id': 'A', 'name': 'Block A'},
-  {'id': 'B', 'name': 'Block B'},
-  {'id': 'C', 'name': 'Block C'},
-  {'id': 'E', 'name': 'Block E'},
+  {'id': 'LIL-A', 'name': 'Lilly Block A', 'societyId': 'lilly', 'letter': 'A'},
+  {'id': 'LIL-B', 'name': 'Lilly Block B', 'societyId': 'lilly', 'letter': 'B'},
+  {'id': 'LIL-C', 'name': 'Lilly Block C', 'societyId': 'lilly', 'letter': 'C'},
+  {'id': 'LIL-D', 'name': 'Lilly Block D', 'societyId': 'lilly', 'letter': 'D'},
+  {'id': 'LIL-E', 'name': 'Lilly Block E', 'societyId': 'lilly', 'letter': 'E'},
 ];
 
 const _prayerJson = [
@@ -36,10 +42,12 @@ const _prayerJson = [
   {'id': 6, 'name': 'Jummah', 'time': '13:30', 'sortOrder': 6},
 ];
 
-/// Same 4-day rotation the API seeds: none, C+E, B, A.
+/// Same 4-day rotation the API seeds: none, C+E, B, A (Lilly composites).
 Map<String, dynamic> _monthJson(int year, int month) {
   final days = DateTime(year, month + 1, 0).day;
   return {
+    'societyId': 'lilly',
+    'societyName': 'Lilly',
     'year': year,
     'month': month,
     'isPublished': true,
@@ -51,9 +59,9 @@ Map<String, dynamic> _monthJson(int year, int month) {
           'date': '$year-${month.toString().padLeft(2, '0')}-${d.toString().padLeft(2, '0')}',
           'activeBlockIds': switch (d % 4) {
             1 => <String>[],
-            2 => ['C', 'E'],
-            3 => ['B'],
-            _ => ['A'],
+            2 => ['LIL-C', 'LIL-E'],
+            3 => ['LIL-B'],
+            _ => ['LIL-A'],
           },
         },
     ],
@@ -151,12 +159,16 @@ void main() {
 
       final blockE = month.scheduleFor(month.blocks.last);
       expect(blockE.openDayCount, 8);
-      expect(month.activeBlocksOn(DateTime(2026, 9, 2)), {'C', 'E'});
+      expect(month.activeBlocksOn(DateTime(2026, 9, 2)), {'LIL-C', 'LIL-E'});
       expect(month.activeBlocksOn(DateTime(2026, 9, 1)), isEmpty);
 
       final request = month.toSaveRequestJson();
+      expect(request['societyId'], 'lilly');
       expect((request['days'] as List).length, 30);
-      expect((request['days'] as List)[1], {'date': '2026-09-02', 'activeBlockIds': ['C', 'E']});
+      expect((request['days'] as List)[1], {
+        'date': '2026-09-02',
+        'activeBlockIds': ['LIL-C', 'LIL-E'],
+      });
     });
 
     test('Prayer snapshot uses Dhuhr on weekdays and Jummah on Fridays', () {
@@ -249,7 +261,16 @@ void main() {
         client: _mockApi((_) => _json({'message': 'No published schedule.'}, 404)),
       );
 
-      expect(await repository.fetchPublishedMonth(2026, 10), isNull);
+      expect(await repository.fetchPublishedMonth('lilly', 2026, 10), isNull);
+    });
+
+    test('water societies fall back when the host has no /societies route', () async {
+      final repository = WaterSupplyRepository(
+        client: _mockApi((_) => _json({'message': 'Not Found'}, 404)),
+      );
+
+      final societies = await repository.fetchSocieties();
+      expect(societies.map((s) => s.id), ['oleander', 'lilly']);
     });
   });
 
@@ -258,45 +279,74 @@ void main() {
       SharedPreferences.setMockInitialValues({});
     });
 
+    http.Response waterHandler(http.Request request) {
+      final path = request.url.path;
+      if (path.endsWith('/societies')) return _json(_societiesJson);
+      if (path.endsWith('/blocks')) return _json(_blocksJson);
+      if (path.endsWith('/month')) {
+        final q = request.url.queryParameters;
+        return _json(_monthJson(int.parse(q['year']!), int.parse(q['month']!)));
+      }
+      return _json({'message': 'not found'}, 404);
+    }
+
     testWidgets('HeaderTopAppBar renders', (tester) async {
       await tester.pumpWidget(const MaterialApp(home: Scaffold(appBar: HeaderTopAppBar())));
       expect(find.byType(HeaderTopAppBar), findsOneWidget);
     });
 
     testWidgets('WaterSupplyScreen loads blocks and month from the API', (tester) async {
+      final repository = WaterSupplyRepository(client: _mockApi(waterHandler));
+
+      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(repository: repository)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Water Service'), findsOneWidget);
+      expect(find.text('Society'), findsOneWidget);
+      expect(find.text('Lilly'), findsOneWidget);
+      expect(find.text('Select Block'), findsOneWidget);
+      // Lilly has no Block D; Oleander keeps D separately.
+      expect(find.text('D'), findsNothing);
+      expect(find.text('C'), findsOneWidget);
+      expect(find.text('E'), findsOneWidget);
+      expect(find.text('Quick Note'), findsOneWidget);
+      expect(
+        find.text('Select a block to view its water supply calendar.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('A'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lilly Block A'), findsOneWidget);
+
+      await tester.tap(find.text('B'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lilly Block B'), findsOneWidget);
+    });
+
+    testWidgets('WaterSupplyScreen shows the empty state when nothing is published', (tester) async {
       final repository = WaterSupplyRepository(
         client: _mockApi((request) {
           final path = request.url.path;
+          if (path.endsWith('/societies')) return _json(_societiesJson);
           if (path.endsWith('/blocks')) return _json(_blocksJson);
-          final q = request.url.queryParameters;
-          return _json(_monthJson(int.parse(q['year']!), int.parse(q['month']!)));
+          return _json({'message': 'No published schedule.'}, 404);
         }),
       );
 
       await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(repository: repository)));
       await tester.pumpAndSettle();
 
-      expect(find.text('Water Service'), findsOneWidget);
-      expect(find.text('Select Block'), findsOneWidget);
-      expect(find.text('Block A'), findsOneWidget);
-      expect(find.text('Quick Note'), findsOneWidget);
-
-      await tester.tap(find.text('B'));
-      await tester.pumpAndSettle();
-      expect(find.text('Block B'), findsOneWidget);
-    });
-
-    testWidgets('WaterSupplyScreen shows the empty state when nothing is published', (tester) async {
-      final repository = WaterSupplyRepository(
-        client: _mockApi((request) => request.url.path.endsWith('/blocks')
-            ? _json(_blocksJson)
-            : _json({'message': 'No published schedule.'}, 404)),
-      );
-
-      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(repository: repository)));
+      await tester.tap(find.text('A'));
       await tester.pumpAndSettle();
 
       expect(find.text('No schedule available'), findsOneWidget);
+      expect(
+        find.text(
+          'There is currently no published water supply schedule for this month.',
+        ),
+        findsOneWidget,
+      );
       expect(find.byTooltip('Previous month'), findsOneWidget);
     });
 

@@ -6,25 +6,25 @@ import 'package:flutter/foundation.dart';
 /// 1. `--dart-define=API_BASE_URL=...` (any build / platform)
 /// 2. Production host for release builds
 /// 3. Production host for debug/profile **unless** `--dart-define=USE_LOCAL_API=true`
-/// 4. When [useLocalApi] is true: Android emulator loopback or localhost
+/// 4. When [useLocalApi] is true: `http://127.0.0.1:5162`
+///    (physical Android needs `adb reverse tcp:5162 tcp:5162`)
 ///
-/// Physical Android devices cannot reach `10.0.2.2` (emulator-only). Debug
-/// therefore defaults to the live host so Admin Login works on real phones.
-///
-/// Local API examples:
+/// Debug defaults to the live host so Admin Login works on real phones without
+/// a local API. For Oleander/Lilly + Notification Center, run against local:
 /// ```bash
+/// adb reverse tcp:5162 tcp:5162
 /// flutter run --dart-define=USE_LOCAL_API=true
-/// flutter run --dart-define=API_BASE_URL=http://192.168.1.10:5162
 /// ```
 abstract final class ApiConfig {
   /// Deployed Somee host used by Play Store / release / website / default debug.
   static const String productionBaseUrl = 'https://usama498.bsite.net';
 
-  /// Local API when running on an Android emulator against the host machine.
-  static const String androidEmulatorBaseUrl = 'http://10.0.2.2:5162';
+  /// Local API via host loopback. Use with `adb reverse tcp:5162 tcp:5162`
+  /// on physical devices (and optionally emulators).
+  static const String androidEmulatorBaseUrl = 'http://127.0.0.1:5162';
 
   /// Local API for desktop, iOS simulator, and web debug sessions.
-  static const String localDevBaseUrl = 'http://localhost:5162';
+  static const String localDevBaseUrl = 'http://127.0.0.1:5162';
 
   /// Compile-time override from `--dart-define=API_BASE_URL=...`.
   static const String definedBaseUrl = String.fromEnvironment('API_BASE_URL');
