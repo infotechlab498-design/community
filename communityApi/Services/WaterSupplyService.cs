@@ -70,9 +70,16 @@ public sealed class WaterSupplyService(ApplicationDbContext db)
         var allowed = allowedIds.ToHashSet(
             StringComparer.OrdinalIgnoreCase);
 
+        // This API stores legacy letter IDs. The current Lilly client sends
+        // LIL-prefixed IDs. Do not accept Oleander IDs into the legacy calendar.
+        static string LegacyBlockId(string id) =>
+            id.Length == 5 && id.StartsWith("LIL-", StringComparison.OrdinalIgnoreCase)
+                ? id[4..]
+                : id;
+
         foreach (var day in request.Days)
         {
-            if (day.ActiveBlockIds.Any(id => !allowed.Contains(id)))
+            if (day.ActiveBlockIds.Any(id => !allowed.Contains(LegacyBlockId(id))))
             {
                 throw new InvalidOperationException(
                     "One or more block IDs do not exist.");
@@ -118,6 +125,7 @@ public sealed class WaterSupplyService(ApplicationDbContext db)
                 Date = input.Date.ToDateTime(
                     TimeOnly.MinValue, DateTimeKind.Utc),
                 BlockAssignments = input.ActiveBlockIds
+                    .Select(LegacyBlockId)
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .Select(id => new WaterSupplyDayBlock
                     {

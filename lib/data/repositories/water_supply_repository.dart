@@ -60,7 +60,7 @@ class WaterSupplyRepository {
         if (societyAware.isNotEmpty) {
           return WaterBlock.ensureComplete(sid, societyAware);
         }
-        // Legacy unscoped A/B/C/E → Lilly only; Oleander still gets A–E chips.
+        // Legacy unscoped IDs belong to Lilly; Oleander still gets A–E chips.
         if (sid == 'lilly') {
           return WaterBlock.ensureComplete(sid, scoped);
         }

@@ -53,6 +53,49 @@ void main() {
     });
   });
 
+  group('Lilly Block D', () {
+    test('appears even when a legacy API omits it', () {
+      final blocks = WaterBlock.ensureComplete('lilly', const [
+        WaterBlock(id: 'A', name: 'Block A'),
+      ]);
+
+      expect(blocks.map((block) => block.chipLabel), ['A', 'B', 'C', 'D', 'E']);
+      expect(blocks[3].id, 'LIL-D');
+      expect(blocks[3].name, 'Lilly Block D');
+      expect(WaterBlock.canonicalForSociety('oleander')[3].id, 'OLE-D');
+    });
+
+    test('has its own calendar, draft ID and notification payload', () {
+      final blocks = WaterBlock.canonicalForSociety('lilly');
+      final first = DateTime(2026, 4, 1);
+      final second = DateTime(2026, 4, 2);
+      final month = WaterSupplyMonth(
+        societyId: 'lilly',
+        year: 2026,
+        month: 4,
+        isPublished: false,
+        blocks: blocks,
+        activeBlocks: {
+          first: {'LIL-A'},
+          second: {'LIL-D'},
+        },
+      );
+
+      expect(month.scheduleFor(blocks.first).openDays, {1});
+      expect(month.scheduleFor(blocks[3]).openDays, {2});
+      expect(migrateLegacyBlockId('D'), 'LIL-D');
+      expect(societyIdFromBlockId('LIL-D'), 'lilly');
+      final draftDays = month.toSaveRequestJson()['days'] as List;
+      expect(draftDays[1]['activeBlockIds'], ['LIL-D']);
+      expect(draftDays[2]['activeBlockIds'], isEmpty);
+      final payload = NotificationIds.payload(
+        kind: NotificationIds.kindSupplyDay,
+        blockId: blocks[3].id,
+      );
+      expect(NotificationIds.parsePayload(payload)?['blockId'], 'LIL-D');
+    });
+  });
+
   group('WaterSupplyMonth open dates', () {
     test('activeBlocksOn reports sector open days', () {
       final month = WaterSupplyMonth(

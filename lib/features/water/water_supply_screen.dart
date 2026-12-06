@@ -621,8 +621,8 @@ class _BlockSelectorCard extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final stacked = constraints.maxWidth < 340;
-          final selector = Row(
-            mainAxisSize: MainAxisSize.min,
+          final selector = Wrap(
+            runSpacing: 6,
             children: blocks
                 .map(
                   (block) => _BlockChip(
@@ -1389,10 +1389,11 @@ class _CalendarLegend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Row(
+    return const Wrap(
+      spacing: 18,
+      runSpacing: 6,
       children: [
         _LegendDot(color: AppColors.waterGreen, label: 'Water Supply Open'),
-        SizedBox(width: 18),
         _LegendDot(color: Color(0xFFB7C4D1), label: 'Water Supply Closed'),
       ],
     );
@@ -1408,6 +1409,7 @@ class _LegendDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Container(
           width: 10,

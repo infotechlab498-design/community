@@ -22,9 +22,9 @@ class WaterBlock {
   final String societyId;
   final String letter;
 
-  /// Oleander A–E; Lilly A/B/C/E (no D). Schedules are society-scoped separately.
+  /// Both societies support A–E; each uses its own block IDs and schedule.
   static const oleanderLetters = ['A', 'B', 'C', 'D', 'E'];
-  static const lillyLetters = ['A', 'B', 'C', 'E'];
+  static const lillyLetters = ['A', 'B', 'C', 'D', 'E'];
 
   const WaterBlock({
     required this.id,
@@ -52,7 +52,7 @@ class WaterBlock {
     return sid == 'oleander' ? oleanderLetters : lillyLetters;
   }
 
-  /// Canonical chips for a society (Oleander includes D; Lilly hides D).
+  /// Canonical chips for a society, independent of API metadata.
   static List<WaterBlock> canonicalForSociety(String societyId) {
     final sid = societyId.trim().toLowerCase();
     final isOleander = sid == 'oleander';
@@ -78,7 +78,7 @@ class WaterBlock {
     final byLetter = <String, WaterBlock>{};
     for (final block in source) {
       final letter = block.chipLabel.toUpperCase();
-      if (!letters.contains(letter)) continue; // e.g. hide Lilly D
+      if (!letters.contains(letter)) continue;
       byLetter[letter] = WaterBlock(
         id: WaterSupplyMonth.compositeBlockId(societyId, block.id),
         name: block.name.isNotEmpty

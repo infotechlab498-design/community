@@ -254,6 +254,7 @@ static async Task SeedWaterSupplyBlocksAsync(
         new() { Id = "A", Name = "Block A" },
         new() { Id = "B", Name = "Block B" },
         new() { Id = "C", Name = "Block C" },
+        new() { Id = "D", Name = "Block D" },
         new() { Id = "E", Name = "Block E" }
     ];
 
