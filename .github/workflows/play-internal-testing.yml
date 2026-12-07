@@ -1,0 +1,125 @@
+name: NeighborHub Play Internal Testing
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Check Android build, create a signed bundle, or stage a Play Internal Testing draft
+        type: choice
+        default: check
+        options: [check, signed_bundle, internal_draft]
+      version_code:
+        description: Required for signed modes; use a new number above every prior Play upload
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neighborhub-play-internal
+  cancel-in-progress: false
+
+jobs:
+  android:
+    name: Build and verify Android bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      MODE: ${{ inputs.mode }}
+      VERSION_CODE: ${{ inputs.version_code }}
+      FLUTTER_REVISION: c197ca5199e9ee5661e865596c9c07294dfab51c
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - name: Validate release scope
+        run: |
+          set -euo pipefail
+          case "$MODE" in
+            check) ;;
+            signed_bundle|internal_draft)
+              if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+                echo "Signed modes must run from reviewed main." >&2
+                exit 1
+              fi
+              if [[ ! "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] || (( VERSION_CODE > 2100000000 )); then
+                echo "Enter a valid new Android version code." >&2
+                exit 1
+              fi
+              ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Set up Flutter and Java 17
+        run: |
+          set -euo pipefail
+          test -n "${JAVA_HOME_17_X64:-}" || { echo "Java 17 not installed on runner"; exit 1; }
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          printf '%s\n' "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          sdk="$RUNNER_TEMP/neighborhub-flutter"
+          git init -q "$sdk"
+          git -C "$sdk" fetch --depth=1 https://github.com/flutter/flutter.git "$FLUTTER_REVISION"
+          git -C "$sdk" checkout --detach FETCH_HEAD
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - name: Verify project and run tests
+        run: |
+          set -euo pipefail
+          grep -Eq '^[[:space:]]*applicationId = "com\.neighborhub1\.app"[[:space:]]*$' android/app/build.gradle.kts
+          flutter config --jdk-dir="$JAVA_HOME"
+          flutter pub get
+          flutter test --no-pub
+      - name: Prepare upload signing only for a signed run
+        if: inputs.mode != 'check'
+        env:
+          UPLOAD_KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          UPLOAD_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
+        run: python3 tools/release/prepare_android_signing.py
+      - name: Build Android App Bundle
+        run: |
+          set -euo pipefail
+          if [[ "$MODE" == check ]]; then
+            flutter build appbundle --release --no-pub
+          else
+            test -s android/key.properties
+            flutter build appbundle --release --no-pub --build-number "$VERSION_CODE"
+          fi
+      - name: Verify signed bundle against the registered upload certificate
+        if: inputs.mode != 'check'
+        env:
+          UPLOAD_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          bundle=build/app/outputs/bundle/release/app-release.aab
+          jarsigner -verify "$bundle" > "$RUNNER_TEMP/neighborhub-jarsigner.log"
+          grep -q 'jar verified' "$RUNNER_TEMP/neighborhub-jarsigner.log"
+          keytool -J-Duser.language=en -J-Duser.country=US -printcert -jarfile "$bundle" > "$RUNNER_TEMP/neighborhub-cert.txt"
+          python3 tools/release/prepare_android_signing.py --verify-bundle-cert "$RUNNER_TEMP/neighborhub-cert.txt"
+      - name: Keep signed bundle available for manual upload
+        if: inputs.mode != 'check'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: neighborhub-signed-${{ inputs.version_code }}
+          path: build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 3
+      - name: Install Play API client authentication
+        if: inputs.mode == 'internal_draft'
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/neighborhub-play-venv"
+          "$RUNNER_TEMP/neighborhub-play-venv/bin/python" -m pip install 'google-auth[requests]==2.43.0'
+      - name: Stage draft on Play Internal Testing only
+        if: inputs.mode == 'internal_draft'
+        env:
+          PLAY_INTERNAL_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_INTERNAL_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/neighborhub-play-venv/bin/python" tools/release/stage_play_internal.py build/app/outputs/bundle/release/app-release.aab "$VERSION_CODE"
+          printf '%s\n' 'Staged an Internal Testing draft. Finish it in Play Console; this does not roll it out.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove temporary signing files
+        if: always() && inputs.mode != 'check'
+        run: rm -f -- android/key.properties "$RUNNER_TEMP/neighborhub-upload-keystore"
