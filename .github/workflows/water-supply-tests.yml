@@ -1,0 +1,44 @@
+name: Water Supply Tests
+on:
+  pull_request:
+    paths:
+      - 'communityApi/**'
+      - 'communityApi.Tests/**'
+      - 'lib/**'
+      - 'test/**'
+      - '.github/workflows/water-supply-tests.yml'
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify .NET 10 and run API tests
+        run: |
+          dotnet --list-sdks | grep '^10\.'
+          dotnet test communityApi.Tests/communityApi.Tests.csproj --configuration Release
+  flutter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      FLUTTER_REVISION: c197ca5199e9ee5661e865596c9c07294dfab51c
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install the same Flutter revision used for release builds
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/neighborhub-flutter"
+          git init -q "$sdk"
+          git -C "$sdk" fetch --depth=1 https://github.com/flutter/flutter.git "$FLUTTER_REVISION"
+          git -C "$sdk" checkout --detach FETCH_HEAD
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - run: flutter test

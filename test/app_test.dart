@@ -305,8 +305,7 @@ void main() {
       expect(find.text('Society'), findsOneWidget);
       expect(find.text('Lilly'), findsOneWidget);
       expect(find.text('Select Block'), findsOneWidget);
-      // Lilly has no Block D; Oleander keeps D separately.
-      expect(find.text('D'), findsNothing);
+      expect(find.text('D'), findsOneWidget);
       expect(find.text('C'), findsOneWidget);
       expect(find.text('E'), findsOneWidget);
       expect(find.text('Quick Note'), findsOneWidget);

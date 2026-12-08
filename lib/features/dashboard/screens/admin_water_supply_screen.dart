@@ -9,7 +9,9 @@ import '../admin_common.dart';
 enum _MonthStatus { notCreated, draft, published }
 
 class AdminWaterSupplyScreen extends StatefulWidget {
-  const AdminWaterSupplyScreen({super.key});
+  final WaterSupplyRepository? repository;
+
+  const AdminWaterSupplyScreen({super.key, this.repository});
 
   @override
   State<AdminWaterSupplyScreen> createState() => _AdminWaterSupplyScreenState();
@@ -18,7 +20,8 @@ class AdminWaterSupplyScreen extends StatefulWidget {
 class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
   static const List<String> _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-  final WaterSupplyRepository _repository = WaterSupplyRepository();
+  late final WaterSupplyRepository _repository =
+      widget.repository ?? WaterSupplyRepository();
   List<WaterSupplySociety> _societies = const [];
   String _societyId = 'lilly';
   late DateTime _month;
