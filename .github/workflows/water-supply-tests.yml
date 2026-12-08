@@ -41,4 +41,7 @@ jobs:
           git -C "$sdk" checkout -b stable refs/tags/3.47.9
           test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"
           echo "$sdk/bin" >> "$GITHUB_PATH"
-      - run: flutter test
+      - name: Confirm SDK version and run widget tests
+        run: |
+          flutter --version
+          flutter test
