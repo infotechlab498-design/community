@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:community/core/network/api_client.dart';
@@ -298,7 +299,7 @@ void main() {
     testWidgets('WaterSupplyScreen loads blocks and month from the API', (tester) async {
       final repository = WaterSupplyRepository(client: _mockApi(waterHandler));
 
-      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(repository: repository)));
+      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(repository: repository, refreshReminders: () async {})));
       await tester.pumpAndSettle();
 
       expect(find.text('Water Service'), findsOneWidget);
@@ -328,8 +329,9 @@ void main() {
     });
 
     testWidgets('Set as Default saves Lilly D without waiting on notifications', (tester) async {
+      final pendingReminders = Completer<void>();
       final repository = WaterSupplyRepository(client: _mockApi(waterHandler));
-      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(repository: repository)));
+      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(repository: repository, refreshReminders: () => pendingReminders.future)));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('D'));
@@ -345,10 +347,11 @@ void main() {
       expect(prefs.getString('water_default_society_id'), 'lilly');
 
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(repository: repository)));
+      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(repository: repository, refreshReminders: () => pendingReminders.future)));
       await tester.pumpAndSettle();
       expect(find.text('Default sector'), findsOneWidget);
       expect(find.text('Lilly Block D'), findsOneWidget);
+      pendingReminders.complete();
     });
 
     testWidgets('WaterSupplyScreen shows the empty state when nothing is published', (tester) async {
@@ -361,7 +364,7 @@ void main() {
         }),
       );
 
-      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(repository: repository)));
+      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(repository: repository, refreshReminders: () async {})));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('A'));
@@ -382,7 +385,7 @@ void main() {
         client: ApiClient(client: MockClient((_) async => throw http.ClientException('offline'))),
       );
 
-      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(repository: repository)));
+      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(repository: repository, refreshReminders: () async {})));
       await tester.pumpAndSettle();
 
       expect(find.text('Unable to update schedule'), findsOneWidget);

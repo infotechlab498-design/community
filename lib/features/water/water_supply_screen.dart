@@ -18,12 +18,14 @@ class WaterSupplyScreen extends StatefulWidget {
   final bool showBackButton;
   final String? initialBlockId;
   final WaterSupplyRepository? repository;
+  final Future<void> Function()? refreshReminders;
 
   const WaterSupplyScreen({
     super.key,
     this.showBackButton = false,
     this.initialBlockId,
     this.repository,
+    this.refreshReminders,
   });
 
   @override
@@ -48,6 +50,9 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
   String? _emptyMessage;
   int _requestId = 0;
   bool _savingDefault = false;
+
+  Future<void> _refreshReminders() =>
+      (widget.refreshReminders ?? NotificationBootstrap.instance.refreshReminders)();
 
   DateTime get _today {
     final now = DateTime.now();
@@ -126,7 +131,7 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
         _applySchedule();
       });
       // Refresh reminders off the calendar UI path.
-      unawaited(NotificationBootstrap.instance.refreshReminders());
+      unawaited(_refreshReminders());
     } on ApiException catch (e) {
       if (!mounted || requestId != _requestId) return;
       setState(() {
@@ -191,7 +196,7 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-      unawaited(NotificationBootstrap.instance.refreshReminders());
+      unawaited(_refreshReminders());
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
