@@ -37,6 +37,7 @@ void main() {
           definedBaseUrl: '   ',
           isRelease: true,
           isAndroid: false,
+          isWeb: true,
         ),
         'https://usama498.bsite.net',
       );
@@ -47,6 +48,7 @@ void main() {
         definedBaseUrl: '',
         isRelease: true,
         isAndroid: true,
+        isWeb: true,
       );
       expect(url.contains('localhost'), isFalse);
       expect(url.contains('127.0.0.1'), isFalse);
@@ -54,8 +56,7 @@ void main() {
       expect(url.startsWith('https://'), isTrue);
     });
 
-    test('debug without USE_LOCAL_API uses production (physical device safe)',
-        () {
+    test('debug without USE_LOCAL_API uses production on native', () {
       expect(
         ApiConfig.resolveBaseUrl(
           definedBaseUrl: '',
@@ -70,9 +71,23 @@ void main() {
           definedBaseUrl: '',
           isRelease: false,
           isAndroid: false,
+          isWeb: false,
           useLocalApi: false,
         ),
         ApiConfig.productionBaseUrl,
+      );
+    });
+
+    test('debug web defaults to local API for CORS', () {
+      expect(
+        ApiConfig.resolveBaseUrl(
+          definedBaseUrl: '',
+          isRelease: false,
+          isAndroid: false,
+          isWeb: true,
+          useLocalApi: false,
+        ),
+        ApiConfig.webLocalDevBaseUrl,
       );
     });
 

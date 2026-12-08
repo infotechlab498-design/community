@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../../core/network/api_client.dart';
 import '../../core/services/device_identity_service.dart';
 import '../models/notification_models.dart';
@@ -61,6 +63,9 @@ class DeviceNotificationsRepository {
     String platform = 'android',
     String? preferredBlockId,
   }) async {
+    // Browser builds do not use FCM device tokens; skip to avoid CORS noise.
+    if (kIsWeb) return;
+
     final deviceId = await _identity.getOrCreateDeviceId();
     await _api.post(
       '/api/devices/push-token',

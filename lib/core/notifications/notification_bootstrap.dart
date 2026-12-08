@@ -26,24 +26,37 @@ class NotificationBootstrap {
   String? _pendingBlockId;
 
   Future<void> initialize() async {
-    // Always register the anonymous device for remote inbox targeting.
-    await _registerDeviceQuietly();
-
     if (kIsWeb) {
+      // Skip push-token registration on web — production CORS blocks it and
+      // local FCM is unused in the browser today.
       _ready = true;
       return;
     }
 
-    await LocalNotificationService.instance.initialize(
-      onTap: _handleTapPayload,
-    );
-    _ready = true;
-    await scheduler.refresh();
+    // Native work runs after the first frame. Each step is bounded so a slow
+    // server or a plugin that never returns cannot freeze launch.
+    try {
+      await _registerDeviceQuietly().timeout(const Duration(seconds: 12));
+    } catch (_) {}
+
+    try {
+      await LocalNotificationService.instance
+          .initialize(onTap: _handleTapPayload)
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {}
+
+    _ready = LocalNotificationService.instance.isInitialized;
+    if (!_ready) return;
+
+    try {
+      await scheduler.refresh().timeout(const Duration(seconds: 20));
+    } catch (_) {}
   }
 
   Future<void> onAppResumed() async {
+    if (kIsWeb) return;
     await _registerDeviceQuietly();
-    if (!_ready || kIsWeb) return;
+    if (!_ready) return;
     await scheduler.refresh();
   }
 

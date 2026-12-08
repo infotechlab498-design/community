@@ -5,26 +5,33 @@ import 'package:flutter/foundation.dart';
 /// Resolution order:
 /// 1. `--dart-define=API_BASE_URL=...` (any build / platform)
 /// 2. Production host for release builds
-/// 3. Production host for debug/profile **unless** `--dart-define=USE_LOCAL_API=true`
-/// 4. When [useLocalApi] is true: `http://127.0.0.1:5162`
-///    (physical Android needs `adb reverse tcp:5162 tcp:5162`)
+/// 3. Debug **Flutter Web** → local API (browser requires CORS; production
+///    Somee host currently omits CORS headers, which breaks Chrome/Edge)
+/// 4. Debug native with `--dart-define=USE_LOCAL_API=true` → local loopback
+/// 5. Debug native otherwise → production (phones work without CORS)
 ///
-/// Debug defaults to the live host so Admin Login works on real phones without
-/// a local API. For Oleander/Lilly + Notification Center, run against local:
+/// Local API examples:
 /// ```bash
+/// # Chrome / Edge website (auto-uses local API in debug)
+/// flutter run -d chrome
+///
+/// # Physical Android against local API
 /// adb reverse tcp:5162 tcp:5162
 /// flutter run --dart-define=USE_LOCAL_API=true
 /// ```
 abstract final class ApiConfig {
-  /// Deployed Somee host used by Play Store / release / website / default debug.
+  /// Deployed Somee host used by Play Store / release / website release builds.
   static const String productionBaseUrl = 'https://usama498.bsite.net';
 
   /// Local API via host loopback. Use with `adb reverse tcp:5162 tcp:5162`
   /// on physical devices (and optionally emulators).
   static const String androidEmulatorBaseUrl = 'http://127.0.0.1:5162';
 
-  /// Local API for desktop, iOS simulator, and web debug sessions.
+  /// Local API for desktop / native local sessions.
   static const String localDevBaseUrl = 'http://127.0.0.1:5162';
+
+  /// Same local API, hostname form preferred by Flutter Web on Chrome.
+  static const String webLocalDevBaseUrl = 'http://localhost:5162';
 
   /// Compile-time override from `--dart-define=API_BASE_URL=...`.
   static const String definedBaseUrl = String.fromEnvironment('API_BASE_URL');
@@ -36,31 +43,47 @@ abstract final class ApiConfig {
   );
 
   /// Resolved base URL for the current build (no trailing slash).
-  static String get baseUrl => resolveBaseUrl(
-        definedBaseUrl: definedBaseUrl,
-        isRelease: kReleaseMode,
-        isAndroid: !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
-        useLocalApi: useLocalApi,
-      );
+  static String get baseUrl {
+    // Hard gate: debug Flutter Web must never call production Somee — that
+    // host omits CORS headers, so Chrome blocks every fetch (admin-login,
+    // water-schedule, societies, shuttle, push-token, …).
+    if (kIsWeb && !kReleaseMode && definedBaseUrl.trim().isEmpty) {
+      return webLocalDevBaseUrl;
+    }
+    return resolveBaseUrl(
+      definedBaseUrl: definedBaseUrl,
+      isRelease: kReleaseMode,
+      isAndroid: !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
+      isWeb: kIsWeb,
+      useLocalApi: useLocalApi,
+    );
+  }
 
   /// Pure resolver used by [baseUrl] and unit tests.
   static String resolveBaseUrl({
     required String definedBaseUrl,
     required bool isRelease,
     required bool isAndroid,
+    bool isWeb = false,
     bool useLocalApi = false,
   }) {
     final override = definedBaseUrl.trim();
     if (override.isNotEmpty) {
       return normalizeBaseUrl(override);
     }
-    if (isRelease || !useLocalApi) {
+    if (isRelease) {
       return productionBaseUrl;
     }
-    if (isAndroid) {
-      return androidEmulatorBaseUrl;
+    // Debug web must hit a CORS-enabled host. Prefer the local API which
+    // includes Oleander/Lilly + AllowAnyOrigin; production Somee currently
+    // strips/omits CORS and browsers report a generic connection failure.
+    if (useLocalApi || isWeb) {
+      if (isAndroid) {
+        return androidEmulatorBaseUrl;
+      }
+      return isWeb ? webLocalDevBaseUrl : localDevBaseUrl;
     }
-    return localDevBaseUrl;
+    return productionBaseUrl;
   }
 
   static String normalizeBaseUrl(String url) {

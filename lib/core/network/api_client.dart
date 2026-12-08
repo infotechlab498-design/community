@@ -108,13 +108,16 @@ class ApiClient {
     } on TimeoutException {
       throw const ApiException('The server took too long to respond.');
     } on http.ClientException {
-      // Covers mobile socket failures and browser/web network errors.
+      // Covers mobile socket failures and browser/web network errors
+      // (including CORS blocks, which surface as failed browser fetches).
       throw const ApiException(
-          'Unable to reach the server. Check your connection.');
+          'Unable to reach the server. Check your connection '
+          '(for website debug, keep the local API running on port 5162).');
     } catch (error) {
       if (error is ApiException) rethrow;
       throw const ApiException(
-          'Unable to reach the server. Check your connection.');
+          'Unable to reach the server. Check your connection '
+          '(for website debug, keep the local API running on port 5162).');
     }
 
     final decoded = _decode(response.body);

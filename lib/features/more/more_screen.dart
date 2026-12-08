@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../../core/constants/app_colors.dart';
+import '../../core/responsive/layout_breakpoints.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
 import '../auth/admin_login.dart';
 import '../contacts/contacts_screen.dart';
@@ -79,12 +80,17 @@ class MoreScreen extends StatelessWidget {
       return ColoredBox(
         color: AppColors.surfaceLight,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 28, 24, 40),
+          padding: EdgeInsets.fromLTRB(
+            LayoutBreakpoints.pagePadding(MediaQuery.sizeOf(context).width),
+            MediaQuery.sizeOf(context).width < 600 ? 16 : 28,
+            LayoutBreakpoints.pagePadding(MediaQuery.sizeOf(context).width),
+            40,
+          ),
           children: [
-            const Text(
+            Text(
               'More services',
               style: TextStyle(
-                fontSize: 28,
+                fontSize: MediaQuery.sizeOf(context).width < 600 ? 22 : 28,
                 fontWeight: FontWeight.w800,
                 color: AppColors.textDark,
               ),
@@ -97,7 +103,11 @@ class MoreScreen extends StatelessWidget {
             const SizedBox(height: 24),
             LayoutBuilder(
               builder: (context, constraints) {
-                final cols = constraints.maxWidth >= 720 ? 3 : 2;
+                final cols = LayoutBreakpoints.gridColumns(
+                  constraints.maxWidth,
+                  wideColumns: 3,
+                  twoColumnMin: 520,
+                );
                 return GridView.builder(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
@@ -106,7 +116,7 @@ class MoreScreen extends StatelessWidget {
                     crossAxisCount: cols,
                     mainAxisSpacing: 14,
                     crossAxisSpacing: 14,
-                    childAspectRatio: 2.4,
+                    mainAxisExtent: cols == 1 ? 88 : 96,
                   ),
                   itemBuilder: (context, index) {
                     final item = sections[index];

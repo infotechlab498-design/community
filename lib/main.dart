@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 
 import 'core/constants/app_strings.dart';
+import 'core/network/api_config.dart';
 import 'core/notifications/notification_bootstrap.dart';
 import 'core/theme/app_theme.dart';
 import 'core/web/web_app_shell.dart';
@@ -17,6 +20,11 @@ Future<void> main() async {
     usePathUrlStrategy();
   }
 
+  assert(() {
+    debugPrint('NeighborHub API base URL: ${ApiConfig.baseUrl}');
+    return true;
+  }());
+
   // System bars only apply on mobile platforms.
   if (!kIsWeb) {
     SystemChrome.setSystemUIOverlayStyle(
@@ -29,9 +37,12 @@ Future<void> main() async {
     );
   }
 
-  await NotificationBootstrap.instance.initialize();
-
   runApp(const CommunityHubApp());
+
+  // Do not await this. On Android 12+ the system splash (centered app icon)
+  // stays up until the first Flutter frame. Waiting here for notifications
+  // or the API left the published app on that icon indefinitely.
+  unawaited(NotificationBootstrap.instance.initialize());
 }
 
 class CommunityHubApp extends StatefulWidget {

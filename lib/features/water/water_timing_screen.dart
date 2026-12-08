@@ -86,13 +86,15 @@ class _WaterTimingScreenState extends State<WaterTimingScreen> {
   }
 
   EdgeInsets _pagePadding(BuildContext context) {
-    final website = LayoutBreakpoints.useWebsiteLayout(context);
-    if (website) {
-      return const EdgeInsets.fromLTRB(28, 24, 28, 40);
-    }
     final width = MediaQuery.sizeOf(context).width;
-    final horizontal = width < 360 ? 16.0 : width < 400 ? 20.0 : 24.0;
-    return EdgeInsets.symmetric(horizontal: horizontal, vertical: 16);
+    final horizontal = LayoutBreakpoints.pagePadding(width);
+    final website = LayoutBreakpoints.useWebsiteLayout(context);
+    return EdgeInsets.fromLTRB(
+      horizontal,
+      website && width >= 720 ? 24 : 16,
+      horizontal,
+      website && width >= 720 ? 40 : 16,
+    );
   }
 
   Widget _heroCard({required double height}) {
@@ -313,7 +315,9 @@ class _WaterTimingScreenState extends State<WaterTimingScreen> {
     final todayTimeText =
         todayItem?.time ?? '9:00 AM – 11:00 AM & 4:00 PM - 8:00 PM';
     final todayIsOpen = (todayItem?.status ?? 'Open').toLowerCase() != 'closed';
+    final width = MediaQuery.sizeOf(context).width;
     final website = LayoutBreakpoints.useWebsiteLayout(context);
+    final sideBySide = website && width >= 800;
 
     return Scaffold(
       backgroundColor: AppColors.backgroundWhite,
@@ -325,7 +329,7 @@ class _WaterTimingScreenState extends State<WaterTimingScreen> {
             )
           : SingleChildScrollView(
               padding: _pagePadding(context),
-              child: website
+              child: sideBySide
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

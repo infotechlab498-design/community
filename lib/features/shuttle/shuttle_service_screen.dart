@@ -128,15 +128,15 @@ class _ShuttleServiceScreenState extends State<ShuttleServiceScreen> {
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.fromLTRB(
-            website ? 28 : 24,
-            website ? 24 : 16,
-            website ? 28 : 24,
+            LayoutBreakpoints.pagePadding(MediaQuery.sizeOf(context).width),
+            website && MediaQuery.sizeOf(context).width >= 720 ? 24 : 16,
+            LayoutBreakpoints.pagePadding(MediaQuery.sizeOf(context).width),
             16,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (website) ...[
+              if (website && MediaQuery.sizeOf(context).width >= 800) ...[
                 const Text(
                   'Shuttle service',
                   style: TextStyle(
@@ -279,14 +279,15 @@ class _ShuttleServiceScreenState extends State<ShuttleServiceScreen> {
   }
 
   Widget _buildHeading() {
-    return const Column(
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
             Text(
               'Shuttle Service Timing',
               style: TextStyle(
                 color: AppColors.textDark,
-                fontSize: 28,
+                fontSize: narrow ? 22 : 28,
                 fontWeight: FontWeight.bold,
               ),
             ),

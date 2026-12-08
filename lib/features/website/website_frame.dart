@@ -282,7 +282,12 @@ class WebsiteFooter extends StatelessWidget {
     return Container(
       width: double.infinity,
       color: const Color(0xFF1F1630),
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+      padding: EdgeInsets.symmetric(
+        horizontal: LayoutBreakpoints.pagePadding(
+          LayoutBreakpoints.widthOf(context),
+        ),
+        vertical: LayoutBreakpoints.widthOf(context) < 600 ? 14 : 18,
+      ),
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(

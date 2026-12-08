@@ -132,11 +132,8 @@ class WebHomePage extends StatelessWidget {
 
     final maxW = LayoutBreakpoints.contentMaxWidth(context);
     final width = LayoutBreakpoints.widthOf(context);
-    final crossAxisCount = width >= LayoutBreakpoints.wideMin
-        ? 3
-        : width >= LayoutBreakpoints.desktopMin
-            ? 3
-            : 2;
+    final pad = LayoutBreakpoints.pagePadding(width);
+    final crossAxisCount = LayoutBreakpoints.gridColumns(width);
 
     return ColoredBox(
       color: AppColors.surfaceLight,
@@ -146,12 +143,7 @@ class WebHomePage extends StatelessWidget {
             child: _HeroBanner(maxWidth: maxW),
           ),
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              width >= 1024 ? 24 : 16,
-              8,
-              width >= 1024 ? 24 : 16,
-              40,
-            ),
+            padding: EdgeInsets.fromLTRB(pad, 8, pad, width < 600 ? 28 : 40),
             sliver: SliverToBoxAdapter(
               child: Center(
                 child: ConstrainedBox(
@@ -159,10 +151,10 @@ class WebHomePage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Community services',
                         style: TextStyle(
-                          fontSize: 28,
+                          fontSize: width < 600 ? 22 : 28,
                           fontWeight: FontWeight.w800,
                           color: AppColors.textDark,
                           letterSpacing: -0.4,
@@ -184,9 +176,9 @@ class WebHomePage extends StatelessWidget {
                         itemCount: tiles.length,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: crossAxisCount,
-                          mainAxisSpacing: 16,
-                          crossAxisSpacing: 16,
-                          childAspectRatio: width >= 1024 ? 1.55 : 1.25,
+                          mainAxisSpacing: width < 600 ? 12 : 16,
+                          crossAxisSpacing: width < 600 ? 12 : 16,
+                          mainAxisExtent: width < 640 ? 176 : (width < 1024 ? 196 : 210),
                         ),
                         itemBuilder: (context, index) {
                           final tile = tiles[index];
@@ -221,33 +213,38 @@ class _HeroBanner extends StatelessWidget {
           colors: [Color(0xFF4C1D95), Color(0xFF7C3AED), Color(0xFFA72368)],
         ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+      padding: EdgeInsets.symmetric(
+        horizontal: LayoutBreakpoints.pagePadding(
+          MediaQuery.sizeOf(context).width,
+        ),
+        vertical: MediaQuery.sizeOf(context).width < 600 ? 28 : 48,
+      ),
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth),
-          child: const Column(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 AppStrings.appName,
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 42,
+                  fontSize: MediaQuery.sizeOf(context).width < 600 ? 30 : 42,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.8,
                 ),
               ),
-              SizedBox(height: 10),
+              const SizedBox(height: 10),
               Text(
                 AppStrings.appTagline,
                 style: TextStyle(
-                  color: Color(0xFFE9D5FF),
-                  fontSize: 18,
+                  color: const Color(0xFFE9D5FF),
+                  fontSize: MediaQuery.sizeOf(context).width < 600 ? 15 : 18,
                   height: 1.4,
                 ),
               ),
-              SizedBox(height: 18),
-              Text(
+              const SizedBox(height: 18),
+              const Text(
                 'Water · Shuttle · Prayer · Gym · Emergency contacts',
                 style: TextStyle(
                   color: Color(0xFFF5F3FF),
@@ -303,7 +300,9 @@ class _ServiceCardState extends State<_ServiceCard> {
             onTap: tile.onOpen,
             borderRadius: BorderRadius.circular(16),
             child: Padding(
-              padding: const EdgeInsets.all(22),
+              padding: EdgeInsets.all(
+                MediaQuery.sizeOf(context).width < 640 ? 14 : 22,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -320,6 +319,8 @@ class _ServiceCardState extends State<_ServiceCard> {
                   const Spacer(),
                   Text(
                     tile.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
@@ -329,6 +330,8 @@ class _ServiceCardState extends State<_ServiceCard> {
                   const SizedBox(height: 6),
                   Text(
                     tile.subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 13,
                       height: 1.35,

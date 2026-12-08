@@ -48,7 +48,6 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
   String? _emptyMessage;
   int _requestId = 0;
   bool _savingDefault = false;
-  bool _notificationsAllowed = true;
 
   DateTime get _today {
     final now = DateTime.now();
@@ -67,20 +66,16 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
   Future<void> _restoreDefaultAndLoad() async {
     String? saved;
     String? savedSociety;
-    var allowed = true;
     try {
       await _prefs.migrateLegacyIfNeeded();
       saved = await _prefs.getDefaultBlockId();
       savedSociety = await _prefs.getDefaultSocietyId();
-      allowed =
-          await LocalNotificationService.instance.areNotificationsEnabled();
     } catch (_) {
       // Preferences / plugin unavailable (e.g. widget tests).
     }
     if (!mounted) return;
     setState(() {
       _defaultBlockId = saved;
-      _notificationsAllowed = allowed;
       _selectedBlockId ??= saved;
       _selectedSocietyId = savedSociety ??
           societyIdFromBlockId(_selectedBlockId) ??
@@ -183,24 +178,9 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
     final enabled =
         await LocalNotificationService.instance.areNotificationsEnabled();
     if (!enabled && !prompted) {
-      final granted =
-          await LocalNotificationService.instance.requestPermission();
+      await LocalNotificationService.instance.requestPermission();
       await _prefs.setPermissionPrompted(true);
       if (!mounted) return;
-      setState(() => _notificationsAllowed = granted);
-      if (!granted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Notifications are off. Default sector was saved, but reminders need permission in system settings.',
-            ),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    } else if (!enabled) {
-      if (!mounted) return;
-      setState(() => _notificationsAllowed = false);
     }
 
     await _prefs.setDefaultBlock(
@@ -231,17 +211,17 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
     for (final candidate in _blocks) {
       if (candidate.id == _selectedBlockId) block = candidate;
     }
-    if (block == null) {
+    if (month == null || !month.isPublished) {
       _schedule = null;
       _emptyMessage =
-          'Select a block to view its water supply calendar.';
+          'Water timings for this society are coming soon. Check back after the schedule is published.';
       _viewState = _ScheduleViewState.empty;
       return;
     }
-    if (month == null) {
+    if (block == null) {
       _schedule = null;
       _emptyMessage =
-          'There is currently no published water supply schedule for this month.';
+          'Select your block to see this month\'s water calendar.';
       _viewState = _ScheduleViewState.empty;
       return;
     }
@@ -335,7 +315,6 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
                                     selectedBlockId: _selectedBlockId,
                                     defaultBlockId: _defaultBlockId,
                                     savingDefault: _savingDefault,
-                                    notificationsAllowed: _notificationsAllowed,
                                     onSelect: _selectBlock,
                                     onSetDefault: _setAsDefault,
                                   ),
@@ -544,7 +523,10 @@ class _SocietySelectorCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          SegmentedButton<String>(
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: SegmentedButton<String>(
             segments: [
               for (final society in societies)
                 ButtonSegment<String>(
@@ -575,6 +557,7 @@ class _SocietySelectorCard extends StatelessWidget {
               }),
             ),
           ),
+          ),
         ],
       ),
     );
@@ -586,7 +569,6 @@ class _BlockSelectorCard extends StatelessWidget {
   final String? selectedBlockId;
   final String? defaultBlockId;
   final bool savingDefault;
-  final bool notificationsAllowed;
   final ValueChanged<String> onSelect;
   final VoidCallback onSetDefault;
 
@@ -595,7 +577,6 @@ class _BlockSelectorCard extends StatelessWidget {
     required this.selectedBlockId,
     required this.defaultBlockId,
     required this.savingDefault,
-    required this.notificationsAllowed,
     required this.onSelect,
     required this.onSetDefault,
   });
@@ -620,9 +601,10 @@ class _BlockSelectorCard extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final stacked = constraints.maxWidth < 340;
-          final selector = Row(
-            mainAxisSize: MainAxisSize.min,
+          final stacked = constraints.maxWidth < 520;
+          final selector = Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: blocks
                 .map(
                   (block) => _BlockChip(
@@ -667,26 +649,6 @@ class _BlockSelectorCard extends StatelessWidget {
             ),
           );
 
-          final statusLine = Text(
-            !notificationsAllowed
-                ? 'Notifications are disabled in system settings.'
-                : defaultBlockId == null
-                    ? 'Set a default sector for supply-day reminders.'
-                    : isDefault
-                        ? 'Reminders are scheduled for this sector.'
-                        : 'Tap Set as Default to switch reminder sector.',
-            style: TextStyle(
-              color: !notificationsAllowed
-                  ? const Color(0xFFB45309)
-                  : AppColors.waterMuted,
-              fontSize: 11,
-              height: 1.35,
-            ),
-          );
-
-          // Temporary QA panel (Test bell / Cancel) removed after successful verification.
-          // Restore from git history if you need scheduleTestNotification again.
-
           if (stacked) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -696,8 +658,6 @@ class _BlockSelectorCard extends StatelessWidget {
                 selector,
                 const SizedBox(height: 10),
                 defaultButton,
-                const SizedBox(height: 6),
-                statusLine,
               ],
             );
           }
@@ -712,13 +672,7 @@ class _BlockSelectorCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  defaultButton,
-                  const SizedBox(width: 10),
-                  Expanded(child: statusLine),
-                ],
-              ),
+              defaultButton,
             ],
           );
         },
@@ -888,9 +842,11 @@ class _ScheduleCard extends StatelessWidget {
                 onNext: onNextMonth,
               ),
               _MessageState(
-                title: 'No schedule available',
+                title: (emptyMessage ?? '').contains('Select your block')
+                    ? 'Select a block'
+                    : 'Coming soon',
                 message: emptyMessage ??
-                    'There is currently no published water supply schedule for this month.',
+                    'Water timings for this society are coming soon.',
               ),
             ],
           ),

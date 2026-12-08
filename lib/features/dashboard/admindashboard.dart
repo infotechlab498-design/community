@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_colors.dart';
+import '../../core/responsive/layout_breakpoints.dart';
 import '../../core/services/auth_service.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
 import '../auth/admin_login.dart';
@@ -79,154 +80,361 @@ class _AdminDashboardState extends State<AdminDashboard> {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
   }
 
+  List<_DashboardSection> get _sections => [
+        _DashboardSection(
+          title: 'Schedules',
+          tiles: [
+            _DashboardTileData(
+              icon: Icons.water_drop_outlined,
+              label: 'Water Timing',
+              subtitle: 'Daily supply windows',
+              color: const Color(0xFF0878C9),
+              onTap: () => _open(const AdminWaterScheduleScreen()),
+            ),
+            _DashboardTileData(
+              icon: Icons.calendar_month_outlined,
+              label: 'Water Supply',
+              subtitle: 'Monthly block calendar',
+              color: const Color(0xFF119C6B),
+              onTap: () => _open(const AdminWaterSupplyScreen()),
+            ),
+            _DashboardTileData(
+              icon: Icons.mosque_outlined,
+              label: 'Namaz Timing',
+              subtitle: 'Prayer schedule',
+              color: AppColors.primaryPurple,
+              onTap: () => _open(const AdminPrayerTimesScreen()),
+            ),
+            _DashboardTileData(
+              icon: Icons.directions_bus_outlined,
+              label: 'Shuttle',
+              subtitle: 'Routes & timings',
+              color: const Color(0xFFA855F7),
+              onTap: () => _open(const AdminShuttleScreen()),
+            ),
+            _DashboardTileData(
+              icon: Icons.fitness_center_outlined,
+              label: 'Gym Timing',
+              subtitle: 'Open hours',
+              color: AppColors.gymPurple,
+              onTap: () => _open(const AdminGymScreen()),
+            ),
+          ],
+        ),
+        _DashboardSection(
+          title: 'Directory',
+          tiles: [
+            _DashboardTileData(
+              icon: Icons.contact_phone_outlined,
+              label: 'Contacts',
+              subtitle: 'Resident directories',
+              color: AppColors.brandMagenta,
+              onTap: () => _open(const AdminContactsScreen()),
+            ),
+            _DashboardTileData(
+              icon: Icons.local_hospital_outlined,
+              label: 'Hospitals',
+              subtitle: 'Emergency listings',
+              color: AppColors.emergencyRed,
+              onTap: () => _open(const AdminHospitalsScreen()),
+            ),
+            _DashboardTileData(
+              icon: Icons.notifications_active_outlined,
+              label: 'Notifications',
+              subtitle: 'Send updates',
+              color: const Color(0xFF0F766E),
+              onTap: () => _open(const AdminNotificationsScreen()),
+            ),
+          ],
+        ),
+      ];
+
   @override
   Widget build(BuildContext context) {
-    final tiles = <_DashboardTile>[
-      _DashboardTile(
-        icon: Icons.water_drop_outlined,
-        label: 'Water Timing',
-        color: const Color(0xFF0878C9),
-        onTap: () => _open(const AdminWaterScheduleScreen()),
-      ),
-      _DashboardTile(
-        icon: Icons.calendar_month_outlined,
-        label: 'Water Supply',
-        color: const Color(0xFF119C6B),
-        onTap: () => _open(const AdminWaterSupplyScreen()),
-      ),
-      _DashboardTile(
-        icon: Icons.mosque_outlined,
-        label: 'Namaz Timing',
-        color: AppColors.primaryPurple,
-        onTap: () => _open(const AdminPrayerTimesScreen()),
-      ),
-      _DashboardTile(
-        icon: Icons.directions_bus_outlined,
-        label: 'Shuttle',
-        color: const Color(0xFFA855F7),
-        onTap: () => _open(const AdminShuttleScreen()),
-      ),
-      _DashboardTile(
-        icon: Icons.fitness_center_outlined,
-        label: 'Gym Timing',
-        color: AppColors.gymPurple,
-        onTap: () => _open(const AdminGymScreen()),
-      ),
-      _DashboardTile(
-        icon: Icons.contact_phone_outlined,
-        label: 'Contacts',
-        color: AppColors.brandMagenta,
-        onTap: () => _open(const AdminContactsScreen()),
-      ),
-      _DashboardTile(
-        icon: Icons.local_hospital_outlined,
-        label: 'Hospitals',
-        color: AppColors.emergencyRed,
-        onTap: () => _open(const AdminHospitalsScreen()),
-      ),
-      _DashboardTile(
-        icon: Icons.notifications_active_outlined,
-        label: 'Notification Center',
-        color: const Color(0xFF0F766E),
-        onTap: () => _open(const AdminNotificationsScreen()),
-      ),
-      _DashboardTile(
-        icon: Icons.logout_rounded,
-        label: 'Logout',
-        color: AppColors.textMuted,
-        onTap: _logout,
-      ),
-    ];
+    final width = MediaQuery.sizeOf(context).width;
+    final isWide = width >= 720;
+    final contentMaxWidth = isWide ? 980.0 : double.infinity;
+    final horizontalPad = LayoutBreakpoints.pagePadding(width);
 
     return Scaffold(
       backgroundColor: AppColors.surfaceLight,
       appBar: buildHeaderTopAppBar(context, showBackButton: widget.showBackButton),
       body: _checkingSession
           ? const Center(child: CircularProgressIndicator(color: AppColors.primaryPurple))
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
-              children: [
-                const Text(
-                  'Admin Dashboard',
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textDark,
-                  ),
+          : Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: contentMaxWidth),
+                child: ListView(
+                  padding: EdgeInsets.fromLTRB(horizontalPad, 16, horizontalPad, 40),
+                  children: [
+                    _DashboardHeader(compact: isWide),
+                    const SizedBox(height: 22),
+                    for (final section in _sections) ...[
+                      _SectionLabel(section.title),
+                      const SizedBox(height: 10),
+                      _DashboardTileGrid(tiles: section.tiles, width: width),
+                      const SizedBox(height: 22),
+                    ],
+                    _SectionLabel('Account'),
+                    const SizedBox(height: 10),
+                    _DashboardTile(
+                      data: _DashboardTileData(
+                        icon: Icons.logout_rounded,
+                        label: 'Logout',
+                        subtitle: 'End admin session',
+                        color: AppColors.textMuted,
+                        onTap: _logout,
+                        muted: true,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Choose what you want to update. Changes appear in the app straight away.',
-                  style: TextStyle(fontSize: 15, height: 1.5, color: AppColors.textMuted),
-                ),
-                const SizedBox(height: 24),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final columns = constraints.maxWidth >= 520 ? 3 : 2;
-                    return GridView.count(
-                      crossAxisCount: columns,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: 14,
-                      crossAxisSpacing: 14,
-                      childAspectRatio: 1.15,
-                      children: tiles,
-                    );
-                  },
-                ),
-              ],
+              ),
             ),
     );
   }
 }
 
-class _DashboardTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
+class _DashboardHeader extends StatelessWidget {
+  final bool compact;
 
-  const _DashboardTile({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
+  const _DashboardHeader({required this.compact});
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
-      elevation: 1,
-      shadowColor: Colors.black12,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: color.withAlpha(28),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(icon, color: color, size: 26),
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 18 : 16,
+        vertical: compact ? 16 : 14,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE8EEF2)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0A0F172A),
+            blurRadius: 18,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF7C3AED), Color(0xFF9333EA)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: AppColors.textDark,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.admin_panel_settings_outlined, color: Colors.white, size: 24),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Admin Dashboard',
+                  style: TextStyle(
+                    fontSize: MediaQuery.sizeOf(context).width < 400 ? 18 : 22,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: AppColors.textDark,
+                  ),
                 ),
+                SizedBox(height: 4),
+                Text(
+                  'Pick a section to update. Changes sync to the app right away.',
+                  style: TextStyle(fontSize: 13.5, height: 1.35, color: AppColors.textMuted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  final String title;
+
+  const _SectionLabel(this.title);
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      title.toUpperCase(),
+      style: const TextStyle(
+        fontSize: 11.5,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.9,
+        color: AppColors.textSubtle,
+      ),
+    );
+  }
+}
+
+class _DashboardTileGrid extends StatelessWidget {
+  final List<_DashboardTileData> tiles;
+  final double width;
+
+  const _DashboardTileGrid({required this.tiles, required this.width});
+
+  int get _columns {
+    if (width >= 980) return 4;
+    if (width >= 720) return 3;
+    if (width >= 480) return 2;
+    return 1;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final columns = _columns;
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: tiles.length,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columns,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        // Fixed short height so wide web layouts stay compact.
+        mainAxisExtent: 84,
+      ),
+      itemBuilder: (context, index) => _DashboardTile(data: tiles[index]),
+    );
+  }
+}
+
+class _DashboardSection {
+  final String title;
+  final List<_DashboardTileData> tiles;
+
+  const _DashboardSection({required this.title, required this.tiles});
+}
+
+class _DashboardTileData {
+  final IconData icon;
+  final String label;
+  final String subtitle;
+  final Color color;
+  final VoidCallback onTap;
+  final bool muted;
+
+  const _DashboardTileData({
+    required this.icon,
+    required this.label,
+    required this.subtitle,
+    required this.color,
+    required this.onTap,
+    this.muted = false,
+  });
+}
+
+class _DashboardTile extends StatefulWidget {
+  final _DashboardTileData data;
+
+  const _DashboardTile({required this.data});
+
+  @override
+  State<_DashboardTile> createState() => _DashboardTileState();
+}
+
+class _DashboardTileState extends State<_DashboardTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = widget.data;
+    final borderColor = _hovered
+        ? data.color.withAlpha(90)
+        : (data.muted ? const Color(0xFFE2E8F0) : const Color(0xFFE8EEF2));
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      cursor: SystemMouseCursors.click,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: _hovered ? data.color.withAlpha(10) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: borderColor, width: 1.2),
+          boxShadow: [
+            BoxShadow(
+              color: _hovered ? data.color.withAlpha(28) : const Color(0x080F172A),
+              blurRadius: _hovered ? 16 : 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: data.onTap,
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: data.color.withAlpha(_hovered ? 36 : 24),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(data.icon, color: data.color, size: 22),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          data.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: data.muted ? AppColors.textMuted : AppColors.textDark,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.15,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          data.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.textSubtle,
+                            fontSize: 12,
+                            height: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: _hovered ? data.color : AppColors.textSubtle.withAlpha(160),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
