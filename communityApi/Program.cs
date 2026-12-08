@@ -86,10 +86,14 @@ builder.Services.AddHostedService<NotificationDispatchWorker>();
 
 builder.Services.AddCors(options =>
 {
+    // Flutter web (Chrome/Edge) calls this API from another origin
+    // (localhost:xxxxx or the hosted website). Without these headers the
+    // browser blocks every fetch and the UI shows a generic connection error.
     options.AddPolicy("Frontend", policy =>
         policy.AllowAnyOrigin()
             .AllowAnyHeader()
-            .AllowAnyMethod());
+            .AllowAnyMethod()
+            .SetPreflightMaxAge(TimeSpan.FromHours(1)));
 });
 
 var app = builder.Build();
@@ -103,17 +107,20 @@ if (app.Environment.IsDevelopment())
 // 6. Configure the HTTP request pipeline.
 // HTTPS is terminated by the host (usama498.bsite.net). Redirecting again inside
 // the app makes every request bounce between http and https.
-// CORS must run in all environments so the Flutter website (browser) can call
-// this API. Native Android/iOS apps are unaffected by CORS.
+// CORS must run before auth so preflight OPTIONS succeeds for anonymous GETs
+// (water schedule, water supply, shuttle, etc.).
 
 app.UseCors("Frontend");
 
 app.UseAuthentication();
 app.UseAuthorization();
 
-
 // 7. Register controller routes
 app.MapControllers();
+
+// Site root is the Flutter web app (hosted under /web/). Without this, `/`
+// falls through to Kestrel as an empty 404 and looks like a blank page.
+app.MapGet("/", () => Results.Redirect("/web/"));
 
 using (var scope = app.Services.CreateScope())
 {
@@ -130,6 +137,11 @@ using (var scope = app.Services.CreateScope())
         "Admin bootstrap is using database {Database} on {DataSource}.",
         connection.Database,
         connection.DataSource);
+
+    // Apply pending EF migrations before any seed queries (e.g. WaterSupplySocieties).
+    // Without this, a new deploy crashes on startup and IIS returns 502.5.
+    await db.Database.MigrateAsync();
+    logger.LogInformation("Database migrations are up to date.");
 
     var email = app.Configuration["BootstrapAdmin:Email"];
     var password = app.Configuration["BootstrapAdmin:Password"];

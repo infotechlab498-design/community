@@ -41,10 +41,29 @@ public sealed class WaterSupplyController(
         var result = await service.GetMonthAsync(
             societyId, year, month, includeDraft: false, ct);
 
+        // Unpublished months are a normal empty state (Coming soon), not a missing route.
         if (result is null)
-            return NotFound(new {
-                message = "No published ground water schedule exists for this month."
-            });
+        {
+            var sid = societyId.Trim().ToLowerInvariant();
+            var society = (await service.GetSocietiesAsync(ct))
+                .FirstOrDefault(s => string.Equals(
+                    s.Id, sid, StringComparison.OrdinalIgnoreCase));
+            if (society is null)
+            {
+                return NotFound(new { message = "Unknown water supply society." });
+            }
+
+            var blocks = await service.GetBlocksAsync(sid, ct);
+            return Ok(new WaterSupplyMonthDto(
+                society.Id,
+                society.Name,
+                year,
+                month,
+                IsPublished: false,
+                PublishedAtUtc: null,
+                blocks,
+                Days: []));
+        }
 
         if (!string.IsNullOrWhiteSpace(blockId) &&
             !result.Blocks.Any(b =>
