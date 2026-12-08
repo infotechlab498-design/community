@@ -1,6 +1,8 @@
 namespace Community.Api.DTOs.WaterSupply;
 
 public sealed record WaterSupplyMonthDto(
+    string SocietyId,
+    string SocietyName,
     int Year,
     int Month,
     bool IsPublished,

@@ -44,6 +44,13 @@ app.*.map.json
 **/obj/
 **/Community.Api
 **/appsettings.Development.json
+**/appsettings.Production.json
+**/cookies*.txt
+publish/**/*.zip
+publish/login_result.html
+publish/upload_response.txt
+publish/browsezip.html
+publish/local_*.txt
 
 # Android Studio will place build artifacts here
 /android/app/debug

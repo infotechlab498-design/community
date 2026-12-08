@@ -13,33 +13,50 @@ public sealed class AdminWaterSupplyController(
 {
     [HttpGet]
     public async Task<ActionResult<WaterSupplyMonthDto>> GetMonth(
+        [FromQuery] string societyId,
         [FromQuery] int year,
         [FromQuery] int month,
         CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(societyId))
+            return BadRequest(new { message = "societyId is required." });
+
         if (year is < 2020 or > 2100 || month is < 1 or > 12)
             return BadRequest(new { message = "Invalid year or month." });
 
         var result = await service.GetMonthAsync(
-            year, month, includeDraft: true, ct);
+            societyId, year, month, includeDraft: true, ct);
 
         if (result is null)
-            return NotFound(new { message = "No schedule exists for this month." });
+        {
+            return NotFound(new {
+                message = "Unknown society. Use oleander or lilly."
+            });
+        }
 
+        // Always 200 for admin: missing calendars return an empty editable shell.
         return Ok(result);
     }
 
     [HttpPut]
     public async Task<IActionResult> SaveDraft(
+        [FromQuery] string societyId,
         [FromQuery] int year,
         [FromQuery] int month,
         [FromBody] SaveWaterSupplyMonthRequest request,
         CancellationToken ct)
     {
-        if (year != request.Year || month != request.Month)
+        if (string.IsNullOrWhiteSpace(societyId))
+            return BadRequest(new { message = "societyId is required." });
+
+        if (!string.Equals(societyId, request.SocietyId, StringComparison.OrdinalIgnoreCase) ||
+            year != request.Year ||
+            month != request.Month)
+        {
             return BadRequest(new {
-                message = "Query year/month must match the request body."
+                message = "Query societyId/year/month must match the request body."
             });
+        }
 
         try
         {
@@ -57,10 +74,13 @@ public sealed class AdminWaterSupplyController(
         [FromBody] PublishWaterSupplyMonthRequest request,
         CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(request.SocietyId))
+            return BadRequest(new { message = "SocietyId is required." });
+
         try
         {
             var published = await service.PublishAsync(
-                request.Year, request.Month, ct);
+                request.SocietyId, request.Year, request.Month, ct);
 
             return published
                 ? NoContent()
@@ -77,8 +97,11 @@ public sealed class AdminWaterSupplyController(
         [FromBody] PublishWaterSupplyMonthRequest request,
         CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(request.SocietyId))
+            return BadRequest(new { message = "SocietyId is required." });
+
         var changed = await service.UnpublishAsync(
-            request.Year, request.Month, ct);
+            request.SocietyId, request.Year, request.Month, ct);
 
         return changed
             ? NoContent()

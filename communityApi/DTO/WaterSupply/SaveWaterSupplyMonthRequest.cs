@@ -4,6 +4,10 @@ namespace Community.Api.DTOs.WaterSupply;
 
 public sealed class SaveWaterSupplyMonthRequest : IValidatableObject
 {
+    [Required]
+    [MaxLength(20)]
+    public string SocietyId { get; init; } = "";
+
     [Range(2020, 2100)]
     public int Year { get; init; }
 
@@ -16,6 +20,13 @@ public sealed class SaveWaterSupplyMonthRequest : IValidatableObject
     public IEnumerable<ValidationResult> Validate(
         ValidationContext validationContext)
     {
+        if (string.IsNullOrWhiteSpace(SocietyId))
+        {
+            yield return new ValidationResult(
+                "SocietyId is required.",
+                [nameof(SocietyId)]);
+        }
+
         if (Year is < 2020 or > 2100 || Month is < 1 or > 12)
             yield break;
 

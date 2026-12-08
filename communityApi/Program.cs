@@ -4,6 +4,7 @@ using Community.Api.Data;
 using Community.Api.Models;
 using Community.Api.Models.WaterSupply;
 using Community.Api.Services;
+using Community.Api.Services.Notifications;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
@@ -73,12 +74,26 @@ builder.Services
 builder.Services.AddAuthorization();
 builder.Services.AddScoped<WaterSupplyService>();
 
+builder.Services.Configure<FirebaseOptions>(
+    builder.Configuration.GetSection(FirebaseOptions.SectionName));
+builder.Services.AddHttpClient("fcm");
+builder.Services.AddSingleton<NotificationScheduleCalculator>();
+builder.Services.AddScoped<NotificationAudienceService>();
+builder.Services.AddScoped<FcmPushService>();
+builder.Services.AddScoped<NotificationDispatchService>();
+builder.Services.AddScoped<NotificationCampaignService>();
+builder.Services.AddHostedService<NotificationDispatchWorker>();
+
 builder.Services.AddCors(options =>
 {
+    // Flutter web (Chrome/Edge) calls this API from another origin
+    // (localhost:xxxxx or the hosted website). Without these headers the
+    // browser blocks every fetch and the UI shows a generic connection error.
     options.AddPolicy("Frontend", policy =>
         policy.AllowAnyOrigin()
             .AllowAnyHeader()
-            .AllowAnyMethod());
+            .AllowAnyMethod()
+            .SetPreflightMaxAge(TimeSpan.FromHours(1)));
 });
 
 var app = builder.Build();
@@ -92,17 +107,20 @@ if (app.Environment.IsDevelopment())
 // 6. Configure the HTTP request pipeline.
 // HTTPS is terminated by the host (usama498.bsite.net). Redirecting again inside
 // the app makes every request bounce between http and https.
-// CORS must run in all environments so the Flutter website (browser) can call
-// this API. Native Android/iOS apps are unaffected by CORS.
+// CORS must run before auth so preflight OPTIONS succeeds for anonymous GETs
+// (water schedule, water supply, shuttle, etc.).
 
 app.UseCors("Frontend");
 
 app.UseAuthentication();
 app.UseAuthorization();
 
-
 // 7. Register controller routes
 app.MapControllers();
+
+// Site root is the Flutter web app (hosted under /web/). Without this, `/`
+// falls through to Kestrel as an empty 404 and looks like a blank page.
+app.MapGet("/", () => Results.Redirect("/web/"));
 
 using (var scope = app.Services.CreateScope())
 {
@@ -119,6 +137,11 @@ using (var scope = app.Services.CreateScope())
         "Admin bootstrap is using database {Database} on {DataSource}.",
         connection.Database,
         connection.DataSource);
+
+    // Apply pending EF migrations before any seed queries (e.g. WaterSupplySocieties).
+    // Without this, a new deploy crashes on startup and IIS returns 502.5.
+    await db.Database.MigrateAsync();
+    logger.LogInformation("Database migrations are up to date.");
 
     var email = app.Configuration["BootstrapAdmin:Email"];
     var password = app.Configuration["BootstrapAdmin:Password"];
@@ -188,8 +211,10 @@ using (var scope = app.Services.CreateScope())
     }
 
     await SeedWaterScheduleAsync(db, logger);
-    await SeedWaterSupplyBlocksAsync(db, logger);
+    await SeedWaterSupplySocietiesAndBlocksAsync(db, logger);
+    // Societies/blocks must exist before content seeder creates schedule day-blocks.
     await CommunityContentSeeder.SeedAsync(db, logger);
+    await NotificationTemplateSeeder.SeedAsync(db, logger);
 }
 
 static async Task SeedWaterScheduleAsync(
@@ -245,35 +270,83 @@ static async Task SeedWaterScheduleAsync(
     }
 }
 
-static async Task SeedWaterSupplyBlocksAsync(
+static async Task SeedWaterSupplySocietiesAndBlocksAsync(
     ApplicationDbContext db,
     ILogger logger)
 {
-    WaterSupplyBlock[] initialBlocks =
+    WaterSupplySociety[] societies =
     [
-        new() { Id = "A", Name = "Block A" },
-        new() { Id = "B", Name = "Block B" },
-        new() { Id = "C", Name = "Block C" },
-        new() { Id = "E", Name = "Block E" }
+        new() { Id = "oleander", Name = "Oleander" },
+        new() { Id = "lilly", Name = "Lilly" },
     ];
 
-    var existingIds = await db.WaterSupplyBlocks
+    var existingSocietyIds = await db.WaterSupplySocieties
         .Select(x => x.Id)
         .ToListAsync();
 
-    var missing = initialBlocks
-        .Where(block => !existingIds.Contains(block.Id))
+    var missingSocieties = societies
+        .Where(s => !existingSocietyIds.Contains(s.Id))
         .ToList();
 
-    if (missing.Count == 0)
+    if (missingSocieties.Count > 0)
+    {
+        db.WaterSupplySocieties.AddRange(missingSocieties);
+        await db.SaveChangesAsync();
+        logger.LogInformation(
+            "Stored {Count} water supply societies.",
+            missingSocieties.Count);
+    }
+
+    // Oleander: A–E. Lilly: A/B/C/E (no Block D) — calendars stay society-scoped.
+    var desiredBlocks = new List<WaterSupplyBlock>();
+    foreach (var society in societies)
+    {
+        var prefix = society.Id == "oleander" ? "OLE" : "LIL";
+        var letters = WaterSupplyService.LettersForSociety(society.Id);
+        foreach (var letter in letters)
+        {
+            desiredBlocks.Add(new WaterSupplyBlock
+            {
+                Id = $"{prefix}-{letter}",
+                SocietyId = society.Id,
+                Letter = letter,
+                Name = $"{society.Name} Block {letter}",
+            });
+        }
+    }
+
+    // Remove legacy Lilly D if present (and any day assignments that reference it).
+    var lillyD = await db.WaterSupplyBlocks
+        .FirstOrDefaultAsync(b => b.Id == "LIL-D");
+    if (lillyD is not null)
+    {
+        var dayLinks = await db.WaterSupplyDayBlocks
+            .Where(x => x.BlockId == "LIL-D")
+            .ToListAsync();
+        if (dayLinks.Count > 0)
+            db.WaterSupplyDayBlocks.RemoveRange(dayLinks);
+        db.WaterSupplyBlocks.Remove(lillyD);
+        await db.SaveChangesAsync();
+        logger.LogInformation("Removed legacy Lilly Block D (LIL-D).");
+    }
+
+    var existingBlockIds = await db.WaterSupplyBlocks
+        .Select(x => x.Id)
+        .ToListAsync();
+
+    var missingBlocks = desiredBlocks
+        .Where(b => !existingBlockIds.Contains(b.Id))
+        .ToList();
+
+    if (missingBlocks.Count == 0)
         return;
 
-    db.WaterSupplyBlocks.AddRange(missing);
+    db.WaterSupplyBlocks.AddRange(missingBlocks);
     await db.SaveChangesAsync();
 
     logger.LogInformation(
         "Stored {Count} water supply blocks.",
-        missing.Count);
+        missingBlocks.Count);
 }
 
 static bool IsDuplicateAdminEmail(DbUpdateException exception) =>

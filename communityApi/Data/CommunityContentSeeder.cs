@@ -144,6 +144,7 @@ public static class CommunityContentSeeder
         var now = DateTime.UtcNow;
         var schedule = new WaterSupplySchedule
         {
+            SocietyId = "lilly",
             Year = year,
             Month = month,
             IsPublished = true,
@@ -154,13 +155,13 @@ public static class CommunityContentSeeder
 
         for (var day = 1; day <= DateTime.DaysInMonth(year, month); day++)
         {
-            // The published rotation repeats every 4 days: none, C+E, B, A.
+            // The published rotation repeats every 4 days: none, C+E, B, A (Lilly composites).
             string[] blocks = (day % 4) switch
             {
                 1 => [],
-                2 => ["C", "E"],
-                3 => ["B"],
-                _ => ["A"],
+                2 => ["LIL-C", "LIL-E"],
+                3 => ["LIL-B"],
+                _ => ["LIL-A"],
             };
 
             schedule.Days.Add(new WaterSupplyDay
