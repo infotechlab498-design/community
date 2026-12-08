@@ -37,8 +37,8 @@ jobs:
           set -euo pipefail
           sdk="$RUNNER_TEMP/neighborhub-flutter"
           git init -q "$sdk"
-          git -C "$sdk" fetch --depth=1 https://github.com/flutter/flutter.git "$FLUTTER_REVISION"
-          git -C "$sdk" checkout --detach FETCH_HEAD
+          git -C "$sdk" fetch --depth=1 https://github.com/flutter/flutter.git tag 3.47.9
+          git -C "$sdk" checkout -b stable refs/tags/3.47.9
           test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"
           echo "$sdk/bin" >> "$GITHUB_PATH"
       - run: flutter test
