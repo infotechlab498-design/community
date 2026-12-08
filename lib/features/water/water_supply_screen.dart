@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -5,7 +6,6 @@ import 'package:flutter/services.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/network/api_client.dart';
-import '../../core/notifications/local_notification_service.dart';
 import '../../core/notifications/notification_bootstrap.dart';
 import '../../core/preferences/water_notification_prefs.dart';
 import '../../core/responsive/layout_breakpoints.dart';
@@ -77,8 +77,8 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
     setState(() {
       _defaultBlockId = saved;
       _selectedBlockId ??= saved;
-      _selectedSocietyId = savedSociety ??
-          societyIdFromBlockId(_selectedBlockId) ??
+      _selectedSocietyId = societyIdFromBlockId(_selectedBlockId) ??
+          savedSociety ??
           'lilly';
     });
     await _load(reloadBlocks: true);
@@ -125,12 +125,8 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
         }
         _applySchedule();
       });
-      // Keep schedules in sync when this page refreshes (mobile only).
-      try {
-        if (LocalNotificationService.instance.isInitialized) {
-          await NotificationBootstrap.instance.scheduler.refresh();
-        }
-      } catch (_) {}
+      // Refresh reminders off the calendar UI path.
+      unawaited(NotificationBootstrap.instance.refreshReminders());
     } on ApiException catch (e) {
       if (!mounted || requestId != _requestId) return;
       setState(() {
@@ -174,35 +170,39 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
 
     setState(() => _savingDefault = true);
 
-    final prompted = await _prefs.permissionPrompted;
-    final enabled =
-        await LocalNotificationService.instance.areNotificationsEnabled();
-    if (!enabled && !prompted) {
-      await LocalNotificationService.instance.requestPermission();
-      await _prefs.setPermissionPrompted(true);
+    final selected = block;
+    try {
+      // Saving a default is device-local and must not depend on the user
+      // answering a system prompt or a request for the published calendar.
+      await _prefs
+          .setDefaultBlock(
+            blockId: selected.id,
+            blockName: selected.name,
+            societyId: selected.societyId.isNotEmpty
+                ? selected.societyId
+                : _selectedSocietyId,
+          )
+          .timeout(const Duration(seconds: 5));
       if (!mounted) return;
+      setState(() => _defaultBlockId = selected.id);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${selected.name} set as your default water sector.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      unawaited(NotificationBootstrap.instance.refreshReminders());
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save the default water sector. Try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _savingDefault = false);
     }
-
-    await _prefs.setDefaultBlock(
-      blockId: block.id,
-      blockName: block.name,
-      societyId: block.societyId.isNotEmpty
-          ? block.societyId
-          : _selectedSocietyId,
-    );
-    await NotificationBootstrap.instance.scheduler.refresh();
-
-    if (!mounted) return;
-    setState(() {
-      _defaultBlockId = block!.id;
-      _savingDefault = false;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${block.name} set as your default water sector.'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
   }
 
   void _applySchedule() {
