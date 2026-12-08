@@ -1,0 +1,95 @@
+name: NeighborHub Play Access Check
+on:
+  workflow_dispatch:
+    inputs:
+      existing_version_code:
+        description: Version code of an existing Play App Bundle (not a new release)
+        type: string
+        default: '8'
+        required: true
+
+permissions: {}
+
+jobs:
+  play-access:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install Play API client authentication
+        run: |
+          python3 -m venv "$RUNNER_TEMP/neighborhub-play-check"
+          "$RUNNER_TEMP/neighborhub-play-check/bin/python" -m pip install 'google-auth[requests]==2.43.0'
+      - name: Check Play access without creating an edit
+        env:
+          PLAY_INTERNAL_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_INTERNAL_SERVICE_ACCOUNT_JSON }}
+          EXISTING_VERSION_CODE: ${{ inputs.existing_version_code }}
+        run: |
+          "$RUNNER_TEMP/neighborhub-play-check/bin/python" - <<'PY'
+          import json
+          import os
+          import re
+
+          from google.auth.transport.requests import AuthorizedSession, Request
+          from google.oauth2 import service_account
+
+          EXPECTED_ACCOUNT = "neighborhub-sa@navigation-hub-dha7.iam.gserviceaccount.com"
+          TOKEN_URI = "https://oauth2.googleapis.com/token"
+          SCOPE = "https://www.googleapis.com/auth/androidpublisher"
+          API = "https://androidpublisher.googleapis.com/androidpublisher/v3"
+          PACKAGE = "com.neighborhub1.app"
+
+          class TokenRequest(Request):
+              def __call__(self, url, method="GET", body=None, headers=None,
+                           timeout=20, **kwargs):
+                  if url != TOKEN_URI or method != "POST":
+                      raise ValueError("Unexpected token endpoint")
+                  kwargs["allow_redirects"] = False
+                  return super().__call__(url, method, body, headers, 20, **kwargs)
+
+          def main():
+              version = os.environ.get("EXISTING_VERSION_CODE", "")
+              if not re.fullmatch(r"[1-9][0-9]{0,9}", version) or int(version) > 2_100_000_000:
+                  raise SystemExit("Enter an existing numeric Android version code.")
+
+              raw = os.environ.pop("PLAY_INTERNAL_SERVICE_ACCOUNT_JSON", "")
+              if not raw:
+                  raise SystemExit("Missing GitHub secret PLAY_INTERNAL_SERVICE_ACCOUNT_JSON.")
+              try:
+                  info = json.loads(raw)
+                  if (info["type"] != "service_account"
+                          or info["client_email"] != EXPECTED_ACCOUNT
+                          or info["token_uri"] != TOKEN_URI):
+                      raise ValueError("Unexpected service account")
+                  credentials = service_account.Credentials.from_service_account_info(
+                      {k: info[k] for k in ("client_email", "token_uri", "private_key", "private_key_id")},
+                      scopes=[SCOPE],
+                  )
+              except Exception:
+                  raise SystemExit("The secret is not a valid key for the expected service account.") from None
+
+              try:
+                  credentials.refresh(TokenRequest())
+              except Exception:
+                  raise SystemExit("Google could not authenticate the service account. Check the key status.") from None
+
+              endpoint = f"{API}/applications/{PACKAGE}/generatedApks/{version}"
+              try:
+                  with AuthorizedSession(credentials, auth_request=TokenRequest(),
+                                         max_refresh_attempts=0) as session:
+                      response = session.get(endpoint, timeout=(10, 30), allow_redirects=False)
+              except Exception:
+                  raise SystemExit("Play API request failed in transit.") from None
+
+              errors = {
+                  401: "Play rejected the token.",
+                  403: "Play denied this read. Check API enablement and app-specific permissions.",
+                  404: "Play did not find the app or that bundle. Check App Bundle Explorer for the version code.",
+              }
+              if response.status_code != 200:
+                  raise SystemExit(errors.get(response.status_code, f"Play API returned HTTP {response.status_code}."))
+              print("PASS: Google authenticated the service account and Play returned NeighborHub bundle metadata.")
+              print("No app edit, upload, release, or rollout was made.")
+
+          main()
+          PY
