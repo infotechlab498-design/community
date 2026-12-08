@@ -10,9 +10,9 @@ public sealed class WaterSupplyService(ApplicationDbContext db)
 {
     public static readonly string[] SocietyOrder = ["oleander", "lilly"];
 
-    /// Oleander uses A–E; Lilly uses A/B/C/E (no Block D).
+    // Both societies use A–E and keep separate calendars.
     public static readonly string[] OleanderLetters = ["A", "B", "C", "D", "E"];
-    public static readonly string[] LillyLetters = ["A", "B", "C", "E"];
+    public static readonly string[] LillyLetters = ["A", "B", "C", "D", "E"];
 
     private static readonly Regex LetterOnly = new(
         @"^[A-E]$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -54,19 +54,13 @@ public sealed class WaterSupplyService(ApplicationDbContext db)
             query = query.Where(x => x.SocietyId == sid);
         }
 
-        var blocks = await query
+        return await query
             .OrderBy(x => x.SocietyId)
             .ThenBy(x => x.Letter)
             .Select(x => new WaterSupplyBlockDto(
                 x.Id, x.Name, x.SocietyId, x.Letter))
             .ToListAsync(ct);
 
-        // Hide Lilly Block D even if an older seed left LIL-D in the database.
-        return blocks
-            .Where(b =>
-                !string.Equals(b.SocietyId, "lilly", StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(b.Letter, "D", StringComparison.OrdinalIgnoreCase))
-            .ToList();
     }
 
     public async Task<WaterSupplyMonthDto?> GetMonthAsync(
@@ -118,7 +112,6 @@ public sealed class WaterSupplyService(ApplicationDbContext db)
                 DateOnly.FromDateTime(x.Date),
                 x.BlockAssignments
                     .Select(a => a.BlockId)
-                    .Where(id => !IsHiddenLillyD(sid, id))
                     .OrderBy(id => id)
                     .ToList()))
             .ToList();
@@ -165,10 +158,6 @@ public sealed class WaterSupplyService(ApplicationDbContext db)
             var resolved = new List<string>();
             foreach (var raw in day.ActiveBlockIds)
             {
-                // Lilly has no Block D — ignore rather than failing the save.
-                if (IsHiddenLillyD(sid, raw))
-                    continue;
-
                 var mapped = ResolveBlockId(sid, raw, allowed);
                 if (mapped is null)
                     invalid.Add(raw);
@@ -301,17 +290,6 @@ public sealed class WaterSupplyService(ApplicationDbContext db)
     public static string NormalizeSocietyId(string societyId) =>
         societyId.Trim().ToLowerInvariant();
 
-    private static bool IsHiddenLillyD(string societyId, string raw)
-    {
-        if (!string.Equals(NormalizeSocietyId(societyId), "lilly",
-                StringComparison.Ordinal))
-            return false;
-
-        var id = raw.Trim();
-        return string.Equals(id, "D", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(id, "LIL-D", StringComparison.OrdinalIgnoreCase);
-    }
-
     public static string BlockIdFor(string societyId, string letter)
     {
         var prefix = NormalizeSocietyId(societyId) switch
@@ -356,7 +334,6 @@ public sealed class WaterSupplyService(ApplicationDbContext db)
         if (letter is null)
             return null;
 
-        // Lilly has no Block D — treat as unset rather than remapping.
         var allowedLetters = LettersForSociety(societyId);
         if (!allowedLetters.Contains(letter, StringComparer.OrdinalIgnoreCase))
             return null;

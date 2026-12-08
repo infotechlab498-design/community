@@ -297,7 +297,7 @@ static async Task SeedWaterSupplySocietiesAndBlocksAsync(
             missingSocieties.Count);
     }
 
-    // Oleander: A–E. Lilly: A/B/C/E (no Block D) — calendars stay society-scoped.
+    // Both societies use A–E; preserve existing blocks and assignments.
     var desiredBlocks = new List<WaterSupplyBlock>();
     foreach (var society in societies)
     {
@@ -313,21 +313,6 @@ static async Task SeedWaterSupplySocietiesAndBlocksAsync(
                 Name = $"{society.Name} Block {letter}",
             });
         }
-    }
-
-    // Remove legacy Lilly D if present (and any day assignments that reference it).
-    var lillyD = await db.WaterSupplyBlocks
-        .FirstOrDefaultAsync(b => b.Id == "LIL-D");
-    if (lillyD is not null)
-    {
-        var dayLinks = await db.WaterSupplyDayBlocks
-            .Where(x => x.BlockId == "LIL-D")
-            .ToListAsync();
-        if (dayLinks.Count > 0)
-            db.WaterSupplyDayBlocks.RemoveRange(dayLinks);
-        db.WaterSupplyBlocks.Remove(lillyD);
-        await db.SaveChangesAsync();
-        logger.LogInformation("Removed legacy Lilly Block D (LIL-D).");
     }
 
     var existingBlockIds = await db.WaterSupplyBlocks
