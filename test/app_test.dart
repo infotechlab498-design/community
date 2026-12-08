@@ -310,7 +310,7 @@ void main() {
       expect(find.text('E'), findsOneWidget);
       expect(find.text('Quick Note'), findsOneWidget);
       expect(
-        find.text('Select a block to view its water supply calendar.'),
+        find.text('Select your block to see this month\'s water calendar.'),
         findsOneWidget,
       );
 
@@ -321,6 +321,10 @@ void main() {
       await tester.tap(find.text('B'));
       await tester.pumpAndSettle();
       expect(find.text('Lilly Block B'), findsOneWidget);
+
+      await tester.tap(find.text('D'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lilly Block D'), findsOneWidget);
     });
 
     testWidgets('WaterSupplyScreen shows the empty state when nothing is published', (tester) async {
@@ -339,10 +343,10 @@ void main() {
       await tester.tap(find.text('A'));
       await tester.pumpAndSettle();
 
-      expect(find.text('No schedule available'), findsOneWidget);
+      expect(find.text('Coming soon'), findsOneWidget);
       expect(
         find.text(
-          'There is currently no published water supply schedule for this month.',
+          'Water timings for this society are coming soon. Check back after the schedule is published.',
         ),
         findsOneWidget,
       );
