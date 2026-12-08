@@ -16,7 +16,7 @@ class WaterNotificationPrefs {
   static const _defaultSocietyIdKey = 'water_default_society_id';
   static const _sectorNotificationsKey = 'water_sector_notifications_enabled';
   static const _generalRemindersKey = 'water_general_reminders_enabled';
-  static const _permissionPromptedKey = 'water_notification_permission_prompted';
+  static const _permissionPromptedKey = 'water_notification_permission_prompted_v2';
   static const _legacyMigratedKey = 'water_prefs_society_migrated_v1';
 
   Future<SharedPreferences> _ensure() async {
@@ -91,7 +91,9 @@ class WaterNotificationPrefs {
   }) async {
     final prefs = await _ensure();
     final composite = migrateLegacyBlockId(blockId) ?? blockId;
-    await prefs.setString(_defaultBlockIdKey, composite);
+    if (!await prefs.setString(_defaultBlockIdKey, composite)) {
+      throw StateError('Could not save the default water block');
+    }
     await prefs.setString(_defaultBlockNameKey, blockName);
     final sid = societyId ?? societyIdFromBlockId(composite);
     if (sid != null) {

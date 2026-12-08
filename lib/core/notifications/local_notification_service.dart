@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -36,9 +34,7 @@ class LocalNotificationService {
   /// iOS bundled sound file name.
   static const String iosBellSound = 'water_supply_bell.wav';
 
-  Future<void> initialize({
-    void Function(String? payload)? onTap,
-  }) async {
+  Future<void> initialize({void Function(String? payload)? onTap}) async {
     if (kIsWeb) return;
     onNotificationTap = onTap;
     if (_initialized) return;
@@ -46,7 +42,7 @@ class LocalNotificationService {
     tzdata.initializeTimeZones();
     await _configureLocalTimezone();
 
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const android = AndroidInitializationSettings('ic_water_notification');
     const darwin = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,
@@ -78,10 +74,9 @@ class LocalNotificationService {
       final name = await FlutterTimezone.getLocalTimezone();
       // Prefer Pakistan Standard Time for NeighborHub when the device reports
       // a Karachi-equivalent zone; otherwise use the device zone.
-      final locationName =
-          name.contains('Karachi') || name.contains('Pakistan')
-              ? 'Asia/Karachi'
-              : name;
+      final locationName = name.contains('Karachi') || name.contains('Pakistan')
+          ? 'Asia/Karachi'
+          : name;
       tz.setLocalLocation(tz.getLocation(locationName));
     } catch (_) {
       tz.setLocalLocation(tz.getLocation('Asia/Karachi'));
@@ -89,9 +84,11 @@ class LocalNotificationService {
   }
 
   Future<void> _ensureAndroidChannels() async {
-    if (kIsWeb || !Platform.isAndroid) return;
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     if (android == null) return;
 
     await android.createNotificationChannel(
@@ -118,22 +115,23 @@ class LocalNotificationService {
     );
   }
 
-  Future<bool> requestPermission({bool explainOnly = false}) async {
+  Future<bool> requestPermission() async {
     if (kIsWeb) return false;
-    if (explainOnly) return false;
 
-    if (Platform.isAndroid) {
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
-      final granted = await android?.requestNotificationsPermission();
-      // Exact alarms improve day-before accuracy; optional for the feature.
-      await android?.requestExactAlarmsPermission();
-      return granted ?? false;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      return await android?.requestNotificationsPermission() ?? false;
     }
 
-    if (Platform.isIOS || Platform.isMacOS) {
-      final ios = _plugin.resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin>();
+    if (defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.macOS) {
+      final ios = _plugin
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >();
       final granted = await ios?.requestPermissions(
         alert: true,
         badge: true,
@@ -141,47 +139,53 @@ class LocalNotificationService {
       );
       return granted ?? false;
     }
-    return true;
+    return false;
   }
 
   Future<bool> areNotificationsEnabled() async {
     if (kIsWeb) return false;
-    if (Platform.isAndroid) {
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       return await android?.areNotificationsEnabled() ?? false;
     }
-    return true;
+    final ios = _plugin
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >();
+    return (await ios?.checkPermissions())?.isEnabled ?? false;
   }
 
   NotificationDetails get _waterDetails => const NotificationDetails(
-        android: AndroidNotificationDetails(
-          waterChannelId,
-          waterChannelName,
-          channelDescription: waterChannelDescription,
-          importance: Importance.high,
-          priority: Priority.high,
-          playSound: true,
-          enableVibration: true,
-          sound: RawResourceAndroidNotificationSound(androidBellSound),
-          icon: '@mipmap/ic_launcher',
-        ),
-        iOS: DarwinNotificationDetails(
-          presentAlert: true,
-          presentBadge: true,
-          presentSound: true,
-          sound: iosBellSound,
-        ),
-      );
+    android: AndroidNotificationDetails(
+      waterChannelId,
+      waterChannelName,
+      channelDescription: waterChannelDescription,
+      importance: Importance.high,
+      priority: Priority.high,
+      playSound: true,
+      enableVibration: true,
+      sound: RawResourceAndroidNotificationSound(androidBellSound),
+      icon: 'ic_water_notification',
+    ),
+    iOS: DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+      sound: iosBellSound,
+    ),
+  );
 
   Future<void> cancel(int id) async {
     if (kIsWeb || !_initialized) return;
     await _plugin.cancel(id);
   }
 
-  Future<void> cancelAll() async {
-    if (kIsWeb || !_initialized) return;
-    await _plugin.cancelAll();
+  Future<List<PendingNotificationRequest>> pendingReminders() async {
+    if (kIsWeb || !_initialized) return [];
+    return _plugin.pendingNotificationRequests();
   }
 
   Future<void> zonedSchedule({

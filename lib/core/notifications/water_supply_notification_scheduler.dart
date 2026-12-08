@@ -13,9 +13,9 @@ class WaterSupplyNotificationScheduler {
     WaterSupplyRepository? repository,
     WaterNotificationPrefs? prefs,
     LocalNotificationService? notifications,
-  })  : _repository = repository ?? WaterSupplyRepository(),
-        _prefs = prefs ?? WaterNotificationPrefs(),
-        _notifications = notifications ?? LocalNotificationService.instance;
+  }) : _repository = repository ?? WaterSupplyRepository(),
+       _prefs = prefs ?? WaterNotificationPrefs(),
+       _notifications = notifications ?? LocalNotificationService.instance;
 
   final WaterSupplyRepository _repository;
   final WaterNotificationPrefs _prefs;
@@ -39,83 +39,129 @@ class WaterSupplyNotificationScheduler {
   /// How many general (every-2-days) reminders to keep pending.
   static const int generalReminderCount = 16;
 
+  Future<void>? _refreshing;
+  bool _refreshAgain = false;
+
   Future<void> refresh() async {
     if (kIsWeb) return;
-
-    await _notifications.cancelAll();
-
-    final sectorEnabled = await _prefs.sectorNotificationsEnabled;
-    if (!sectorEnabled) return;
-
-    final blockId = await _prefs.getDefaultBlockId();
-    if (blockId == null || blockId.isEmpty) {
-      final generalEnabled = await _prefs.generalRemindersEnabled;
-      if (generalEnabled) {
-        await _scheduleGeneralReminders();
-      }
+    final running = _refreshing;
+    if (running != null) {
+      _refreshAgain = true;
+      await running;
       return;
     }
-
-    final blockName = await _prefs.getDefaultBlockName() ?? 'Block $blockId';
-    final supplyDates = await _loadUpcomingSupplyDates(blockId);
-    if (supplyDates.isEmpty) {
-      // No published personalized dates — fall back to gentle general nudges.
-      final generalEnabled = await _prefs.generalRemindersEnabled;
-      if (generalEnabled) {
-        await _scheduleGeneralReminders();
-      }
-      return;
-    }
-
-    for (final supplyDate in supplyDates) {
-      await _scheduleForSupplyDate(
-        blockId: blockId,
-        blockName: blockName,
-        supplyDate: supplyDate,
-      );
+    final pending = _refreshUntilCurrent();
+    _refreshing = pending;
+    try {
+      await pending;
+    } finally {
+      if (identical(_refreshing, pending)) _refreshing = null;
     }
   }
 
-  Future<List<DateTime>> _loadUpcomingSupplyDates(String blockId) async {
-    final now = DateTime.now();
+  Future<void> _refreshUntilCurrent() async {
+    do {
+      _refreshAgain = false;
+      await _refreshOnce();
+    } while (_refreshAgain);
+  }
+
+  Future<void> _refreshOnce() async {
+    if (!_notifications.isInitialized) return;
+    final pending = await _notifications.pendingReminders();
+    final enabled =
+        await _prefs.sectorNotificationsEnabled &&
+        await _notifications.areNotificationsEnabled();
+    final blockId = enabled ? await _prefs.getDefaultBlockId() : null;
+    final general =
+        enabled && blockId == null && await _prefs.generalRemindersEnabled;
+    final retained = <int>{};
+    var calendarUnavailable = false;
+
+    if (general) {
+      retained.addAll(await _scheduleGeneralReminders());
+    } else if (blockId != null) {
+      final blockName = await _prefs.getDefaultBlockName() ?? 'Block $blockId';
+      final result = await _loadUpcomingSupplyDates(blockId);
+      // A new default selected while the API was loading gets its own refresh.
+      if (blockId != await _prefs.getDefaultBlockId()) return;
+      calendarUnavailable = result.unavailable;
+      // At most 62 of iOS's 64 local notification slots, even if every date
+      // is a supply date. Future reminders are replenished when the app opens.
+      for (final supplyDate in result.dates.take(31)) {
+        retained.addAll(
+          await _scheduleForSupplyDate(
+            blockId: blockId,
+            blockName: blockName,
+            supplyDate: supplyDate,
+          ),
+        );
+      }
+    }
+
+    for (final notification in pending) {
+      final payload = NotificationIds.parsePayload(notification.payload);
+      if (payload?['route'] != NotificationIds.payloadWaterSupply ||
+          retained.contains(notification.id)) {
+        continue;
+      }
+      // Keep existing reminders for the same block during an API outage
+      // rather than losing them on every offline launch.
+      if (calendarUnavailable && payload?['blockId'] == blockId) continue;
+      await _notifications.cancel(notification.id);
+    }
+  }
+
+  Future<({List<DateTime> dates, bool unavailable})> _loadUpcomingSupplyDates(
+    String blockId,
+  ) async {
+    final now = tz.TZDateTime.now(tz.local);
     final today = DateTime(now.year, now.month, now.day);
     final dates = <DateTime>[];
-    final societyId = societyIdFromBlockId(blockId) ??
+    final societyId =
+        societyIdFromBlockId(blockId) ??
         await _prefs.getDefaultSocietyId() ??
         'lilly';
     final composite = migrateLegacyBlockId(blockId) ?? blockId;
+    var unavailable = false;
 
-    for (var offset = 0; offset <= monthsAhead; offset++) {
-      final cursor = DateTime(today.year, today.month + offset, 1);
-      WaterSupplyMonth? month;
-      try {
-        month = await _repository.fetchPublishedMonth(
-          societyId,
-          cursor.year,
-          cursor.month,
-        );
-      } catch (_) {
-        continue;
-      }
+    // The months are independent. Fetch them concurrently and keep date order.
+    final months = await Future.wait([
+      for (var offset = 0; offset <= monthsAhead; offset++)
+        () async {
+          final cursor = DateTime(today.year, today.month + offset, 1);
+          try {
+            return await _repository
+                .fetchPublishedMonth(societyId, cursor.year, cursor.month)
+                .timeout(const Duration(seconds: 10));
+          } catch (_) {
+            unavailable = true;
+            return null;
+          }
+        }(),
+    ]);
+    for (final month in months) {
       if (month == null || !month.isPublished) continue;
-
       for (var day = 1; day <= month.daysInMonth; day++) {
         final date = DateTime(month.year, month.month, day);
         if (date.isBefore(today)) continue;
-        if (month.activeBlocksOn(date).contains(composite)) {
-          dates.add(date);
-        }
+        if (month.activeBlocksOn(date).contains(composite)) dates.add(date);
       }
     }
-    return dates;
+    return (dates: dates, unavailable: unavailable);
   }
 
-  Future<void> _scheduleForSupplyDate({
+  Future<Set<int>> _scheduleForSupplyDate({
     required String blockId,
     required String blockName,
     required DateTime supplyDate,
   }) async {
-    final dayBefore = supplyDate.subtract(const Duration(days: 1));
+    final ids = <int>{};
+    final dayBefore = DateTime(
+      supplyDate.year,
+      supplyDate.month,
+      supplyDate.day - 1,
+    );
     final dayBeforeWhen = _notifications.atLocalDateTime(
       date: dayBefore,
       hour: dayBeforeHour,
@@ -129,13 +175,21 @@ class WaterSupplyNotificationScheduler {
 
     final now = tz.TZDateTime.now(tz.local);
 
+    final dayBeforeId = NotificationIds.sector(
+      blockId: blockId,
+      date: supplyDate,
+      kind: NotificationIds.kindDayBefore,
+    );
+    // Android can deliver these inexact alarms after the nominal time. Do
+    // not cancel a still-pending reminder for the current calendar day.
+    if (!dayBeforeWhen.isBefore(
+      tz.TZDateTime(tz.local, now.year, now.month, now.day),
+    )) {
+      ids.add(dayBeforeId);
+    }
     if (dayBeforeWhen.isAfter(now)) {
       await _notifications.zonedSchedule(
-        id: NotificationIds.sector(
-          blockId: blockId,
-          date: supplyDate,
-          kind: NotificationIds.kindDayBefore,
-        ),
+        id: dayBeforeId,
         title: 'NeighborHub — Water Supply Reminder',
         body:
             'Pani kal supply hona hai ($blockName). Motor chalani hai? Apne sector ka schedule check karein.',
@@ -147,13 +201,15 @@ class WaterSupplyNotificationScheduler {
       );
     }
 
+    final supplyId = NotificationIds.sector(
+      blockId: blockId,
+      date: supplyDate,
+      kind: NotificationIds.kindSupplyDay,
+    );
+    ids.add(supplyId);
     if (supplyWhen.isAfter(now)) {
       await _notifications.zonedSchedule(
-        id: NotificationIds.sector(
-          blockId: blockId,
-          date: supplyDate,
-          kind: NotificationIds.kindSupplyDay,
-        ),
+        id: supplyId,
         title: 'NeighborHub — Water Supply Today',
         body:
             'Aaj aapke sector ($blockName) mein pani ki supply hai. Check karein ke supply aa gayi hai ya nahi.',
@@ -164,32 +220,54 @@ class WaterSupplyNotificationScheduler {
         ),
       );
     }
+    return ids;
   }
 
-  Future<void> _scheduleGeneralReminders() async {
-    final now = tz.TZDateTime.now(tz.local);
-    var cursor = tz.TZDateTime(
-      tz.local,
+  /// Stable calendar-day parity prevents repeated app resumes from moving the
+  /// next generic reminder indefinitely. Construct civil dates for DST safety.
+  @visibleForTesting
+  static List<tz.TZDateTime> generalReminderTimes(tz.TZDateTime now) {
+    final evenDay = _generalDayNumber(now).isEven;
+    var offset = evenDay ? 0 : 1;
+    tz.TZDateTime atOffset(int days) => tz.TZDateTime(
+      now.location,
       now.year,
       now.month,
-      now.day,
+      now.day + days,
       generalHour,
       generalMinute,
     );
-    if (!cursor.isAfter(now)) {
-      cursor = cursor.add(const Duration(days: 2));
-    }
+    if (!atOffset(offset).isAfter(now)) offset += 2;
+    return List.generate(
+      generalReminderCount,
+      (index) => atOffset(offset + index * 2),
+    );
+  }
 
-    for (var i = 0; i < generalReminderCount; i++) {
-      final when = cursor.add(Duration(days: i * 2));
+  Future<Set<int>> _scheduleGeneralReminders() async {
+    final now = tz.TZDateTime.now(tz.local);
+    final times = generalReminderTimes(now);
+    final todayIndex = _generalDayNumber(now);
+    final ids = <int>{
+      if (todayIndex.isEven) NotificationIds.general(todayIndex),
+    };
+    for (final when in times) {
+      final id = NotificationIds.general(_generalDayNumber(when));
+      ids.add(id);
       await _notifications.zonedSchedule(
-        id: NotificationIds.general(i),
+        id: id,
         title: 'NeighborHub — Water Supply Update',
-        body:
-            'Pani ki supply kab aani hai? NeighborHub app mein apna schedule check karein. Apna default sector set karein for exact reminders.',
+        body: 'Water supply kab ani hay? Check in App…',
         when: when,
         payload: NotificationIds.payload(kind: NotificationIds.kindGeneral),
       );
     }
+    return ids;
   }
+
+  static int _generalDayNumber(DateTime date) => DateTime.utc(
+    date.year,
+    date.month,
+    date.day,
+  ).difference(DateTime.utc(2026)).inDays;
 }

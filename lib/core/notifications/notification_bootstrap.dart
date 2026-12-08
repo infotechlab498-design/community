@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
@@ -25,39 +27,84 @@ class NotificationBootstrap {
   int? _pendingWaterTab;
   String? _pendingBlockId;
 
+  Future<void>? _initializing;
+  Future<bool>? _permissionRequest;
+
   Future<void> initialize() async {
-    if (kIsWeb) {
-      // Skip push-token registration on web — production CORS blocks it and
-      // local FCM is unused in the browser today.
-      _ready = true;
-      return;
-    }
-
-    // Native work runs after the first frame. Each step is bounded so a slow
-    // server or a plugin that never returns cannot freeze launch.
-    try {
-      await _registerDeviceQuietly().timeout(const Duration(seconds: 12));
-    } catch (_) {}
-
-    try {
-      await LocalNotificationService.instance
-          .initialize(onTap: _handleTapPayload)
-          .timeout(const Duration(seconds: 8));
-    } catch (_) {}
-
-    _ready = LocalNotificationService.instance.isInitialized;
-    if (!_ready) return;
-
-    try {
-      await scheduler.refresh().timeout(const Duration(seconds: 20));
-    } catch (_) {}
+    if (kIsWeb) return;
+    // Remote registration is unrelated to local alarms. Do not block
+    // permission or reminder scheduling on a network call.
+    unawaited(_registerDeviceQuietly());
+    await refreshReminders();
   }
 
-  Future<void> onAppResumed() async {
+  Future<void> _initializeLocal() async {
+    if (_ready) return;
+    final pending = _initializing ??= LocalNotificationService.instance
+        .initialize(onTap: _handleTapPayload);
+    try {
+      await pending.timeout(const Duration(seconds: 8));
+      _ready = LocalNotificationService.instance.isInitialized;
+    } finally {
+      if (identical(_initializing, pending)) _initializing = null;
+    }
+  }
+
+  // Called after the home shell mounts; not before the first frame.
+  Future<bool> enableRemindersIfNeeded() async {
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS)) {
+      return false;
+    }
+    final pending = _permissionRequest ??= _enableRemindersOnce();
+    try {
+      return await pending;
+    } finally {
+      if (identical(_permissionRequest, pending)) _permissionRequest = null;
+    }
+  }
+
+  Future<bool> _enableRemindersOnce() async {
+    try {
+      await _initializeLocal();
+      final service = LocalNotificationService.instance;
+      if (await service.areNotificationsEnabled()) {
+        unawaited(refreshReminders());
+        return true;
+      }
+      if (!await prefs.sectorNotificationsEnabled ||
+          await prefs.permissionPrompted) {
+        return false;
+      }
+      final granted = await service.requestPermission();
+      await prefs.setPermissionPrompted(true);
+      if (granted) unawaited(refreshReminders());
+      return granted;
+    } catch (error) {
+      debugPrint('Unable to enable water reminders: ${error.runtimeType}');
+      return false;
+    }
+  }
+
+  Future<void> refreshReminders() async {
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS)) {
+      return;
+    }
+    try {
+      await _initializeLocal();
+      if (_ready) await scheduler.refresh();
+    } catch (error) {
+      debugPrint('Unable to refresh water reminders: ${error.runtimeType}');
+    }
+  }
+
+  void onAppResumed() {
     if (kIsWeb) return;
-    await _registerDeviceQuietly();
-    if (!_ready) return;
-    await scheduler.refresh();
+    unawaited(_registerDeviceQuietly());
+    unawaited(refreshReminders());
   }
 
   Future<void> _registerDeviceQuietly() async {
