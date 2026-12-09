@@ -178,6 +178,20 @@ class LocalNotificationService {
     ),
   );
 
+  Future<void> showWaterTestReminder() async {
+    if (kIsWeb || !_initialized) {
+      throw StateError('Local notifications are not ready');
+    }
+    // Reserved ID outside the planned water reminders. This is local only and
+    // does not replace the user's next real reminder.
+    await _plugin.show(
+      799999,
+      'NeighborHub: test reminder',
+      'Water supply notifications are enabled on this device.',
+      _waterDetails,
+    );
+  }
+
   Future<void> cancel(int id) async {
     if (kIsWeb || !_initialized) return;
     await _plugin.cancel(id);

@@ -17,6 +17,7 @@ class WaterNotificationPrefs {
   static const _sectorNotificationsKey = 'water_sector_notifications_enabled';
   static const _generalRemindersKey = 'water_general_reminders_enabled';
   static const _permissionPromptedKey = 'water_notification_permission_prompted_v2';
+  static const _defaultExplanationShownKey = 'water_default_explanation_shown';
   static const _legacyMigratedKey = 'water_prefs_society_migrated_v1';
 
   Future<SharedPreferences> _ensure() async {
@@ -125,6 +126,16 @@ class WaterNotificationPrefs {
   Future<void> setGeneralRemindersEnabled(bool enabled) async {
     final prefs = await _ensure();
     await prefs.setBool(_generalRemindersKey, enabled);
+  }
+
+  Future<bool> get defaultExplanationShown async {
+    final prefs = await _ensure();
+    return prefs.getBool(_defaultExplanationShownKey) ?? false;
+  }
+
+  Future<void> setDefaultExplanationShown() async {
+    final prefs = await _ensure();
+    await prefs.setBool(_defaultExplanationShownKey, true);
   }
 
   Future<bool> get permissionPrompted async {

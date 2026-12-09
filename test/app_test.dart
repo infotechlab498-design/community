@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:community/core/network/api_client.dart';
+import 'package:community/core/notifications/water_reminder_permission.dart';
 import 'package:community/core/utils/time_formatter.dart';
 import 'package:community/data/models/hospital_model.dart';
 import 'package:community/data/models/prayer_time_model.dart';
@@ -20,6 +21,42 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _ReminderPermissionFake implements WaterReminderPermission {
+  WaterReminderPermissionState status = WaterReminderPermissionState.request;
+  var explanationShown = false;
+  var requests = 0;
+  var settingsOpened = 0;
+  var tests = 0;
+
+  @override
+  Future<WaterReminderPermissionState> state() async => status;
+
+  @override
+  Future<bool> request() async {
+    requests++;
+    status = WaterReminderPermissionState.enabled;
+    return true;
+  }
+
+  @override
+  Future<bool> openSettings() async {
+    settingsOpened++;
+    return true;
+  }
+
+  @override
+  Future<void> showTestReminder() async {
+    tests++;
+  }
+
+  @override
+  Future<bool> consumeFirstDefaultExplanation() async {
+    if (explanationShown) return false;
+    explanationShown = true;
+    return true;
+  }
+}
 
 const _societiesJson = [
   {'id': 'oleander', 'name': 'Oleander'},
@@ -352,6 +389,74 @@ void main() {
       expect(find.text('Default sector'), findsOneWidget);
       expect(find.text('Lilly Block D'), findsOneWidget);
       pendingReminders.complete();
+    });
+
+    testWidgets('Water reminders require explicit bilingual opt-in', (tester) async {
+      final permission = _ReminderPermissionFake();
+      final repository = WaterSupplyRepository(client: _mockApi(waterHandler));
+      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(
+        repository: repository,
+        refreshReminders: () async {},
+        reminderPermission: permission,
+      )));
+      await tester.pumpAndSettle();
+      expect(find.text('Enable water reminders'), findsOneWidget);
+      expect(find.text('Allow / اجازت دیں'), findsNothing);
+      expect(permission.requests, 0);
+
+      await tester.tap(find.text('D'));
+      await tester.pumpAndSettle();
+      final setDefault = find.text('Set as Default');
+      await tester.ensureVisible(setDefault);
+      await tester.tap(setDefault);
+      await tester.pumpAndSettle();
+      expect(find.text('Default sector'), findsOneWidget);
+      expect(permission.requests, 0);
+      expect(find.textContaining('اطلاعات کی اجازت دیں'), findsOneWidget);
+
+      final dismiss = find.text('Not now / ابھی نہیں');
+      await tester.ensureVisible(dismiss);
+      await tester.tap(dismiss);
+      await tester.pumpAndSettle();
+      expect(permission.requests, 0);
+
+      final enable = find.text('Enable water reminders');
+      await tester.ensureVisible(enable);
+      await tester.tap(enable);
+      await tester.pumpAndSettle();
+      final allow = find.text('Allow / اجازت دیں');
+      await tester.ensureVisible(allow);
+      await tester.tap(allow);
+      await tester.pumpAndSettle();
+      expect(permission.requests, 1);
+      final test = find.text('Send test reminder');
+      await tester.ensureVisible(test);
+      await tester.tap(test);
+      await tester.pumpAndSettle();
+      expect(permission.tests, 1);
+      expect(permission.settingsOpened, 0);
+    });
+
+    testWidgets('Blocked Android notification permission opens Settings on explicit tap', (tester) async {
+      final permission = _ReminderPermissionFake()
+        ..status = WaterReminderPermissionState.settings;
+      final repository = WaterSupplyRepository(client: _mockApi(waterHandler));
+      await tester.pumpWidget(MaterialApp(home: WaterSupplyScreen(
+        repository: repository,
+        refreshReminders: () async {},
+        reminderPermission: permission,
+      )));
+      await tester.pumpAndSettle();
+      final enable = find.text('Enable water reminders');
+      await tester.ensureVisible(enable);
+      await tester.tap(enable);
+      await tester.pumpAndSettle();
+      final settings = find.text('Open Settings / ترتیبات');
+      await tester.ensureVisible(settings);
+      await tester.tap(settings);
+      await tester.pumpAndSettle();
+      expect(permission.settingsOpened, 1);
+      expect(permission.requests, 0);
     });
 
     testWidgets('WaterSupplyScreen shows the empty state when nothing is published', (tester) async {

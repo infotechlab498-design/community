@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/network/api_client.dart';
 import '../../core/notifications/notification_bootstrap.dart';
+import '../../core/notifications/water_reminder_permission.dart';
 import '../../core/preferences/water_notification_prefs.dart';
 import '../../core/responsive/layout_breakpoints.dart';
 import '../../data/models/water_supply_model.dart';
@@ -19,6 +20,7 @@ class WaterSupplyScreen extends StatefulWidget {
   final String? initialBlockId;
   final WaterSupplyRepository? repository;
   final Future<void> Function()? refreshReminders;
+  final WaterReminderPermission? reminderPermission;
 
   const WaterSupplyScreen({
     super.key,
@@ -26,13 +28,15 @@ class WaterSupplyScreen extends StatefulWidget {
     this.initialBlockId,
     this.repository,
     this.refreshReminders,
+    this.reminderPermission,
   });
 
   @override
   State<WaterSupplyScreen> createState() => _WaterSupplyScreenState();
 }
 
-class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
+class _WaterSupplyScreenState extends State<WaterSupplyScreen>
+    with WidgetsBindingObserver {
   late final WaterSupplyRepository _repository =
       widget.repository ?? WaterSupplyRepository();
   final WaterNotificationPrefs _prefs = WaterNotificationPrefs();
@@ -50,6 +54,13 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
   String? _emptyMessage;
   int _requestId = 0;
   bool _savingDefault = false;
+  late final WaterReminderPermission _reminderPermission =
+      widget.reminderPermission ?? WaterReminderPermission(prefs: _prefs);
+  WaterReminderPermissionState _permission = WaterReminderPermissionState.unavailable;
+  bool _showReminderExplanation = false;
+  bool _workingOnReminders = false;
+  int _permissionRead = 0;
+  final GlobalKey _reminderCardKey = GlobalKey();
 
   Future<void> _refreshReminders() =>
       (widget.refreshReminders ?? NotificationBootstrap.instance.refreshReminders)();
@@ -62,10 +73,100 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_readReminderPermission());
     final today = _today;
     _selectedMonth = DateTime(today.year, today.month);
     _selectedBlockId = migrateLegacyBlockId(widget.initialBlockId);
     _restoreDefaultAndLoad();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_readReminderPermission());
+    }
+  }
+
+  Future<WaterReminderPermissionState> _readReminderPermission() async {
+    final read = ++_permissionRead;
+    final permission = await _reminderPermission.state();
+    if (mounted && read == _permissionRead && permission != _permission) {
+      setState(() {
+        _permission = permission;
+        if (_permission == WaterReminderPermissionState.enabled) {
+          _showReminderExplanation = false;
+        }
+      });
+    }
+    return permission;
+  }
+
+  bool get _canEnableReminders =>
+      _permission == WaterReminderPermissionState.request ||
+      _permission == WaterReminderPermissionState.settings;
+
+  Future<void> _explainRemindersAfterDefault() async {
+    try {
+      await _readReminderPermission();
+      if (!mounted || !_canEnableReminders || _showReminderExplanation) return;
+      final first = await _reminderPermission.consumeFirstDefaultExplanation();
+      if (!mounted || !first || !_canEnableReminders) return;
+      setState(() => _showReminderExplanation = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final context = _reminderCardKey.currentContext;
+        if (mounted && context != null) {
+          unawaited(Scrollable.ensureVisible(
+            context,
+            alignment: 0.85,
+            duration: const Duration(milliseconds: 180),
+          ));
+        }
+      });
+    } catch (_) {
+      // A reminder error must not interrupt a successful default save.
+    }
+  }
+
+  Future<void> _onReminderAction() async {
+    if (_workingOnReminders) return;
+    setState(() => _workingOnReminders = true);
+    try {
+      final permission = await _readReminderPermission();
+      if (!mounted) return;
+      switch (permission) {
+        case WaterReminderPermissionState.request:
+          await _reminderPermission.request();
+        case WaterReminderPermissionState.settings:
+          if (!await _reminderPermission.openSettings() && mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Open your phone settings and enable NeighborHub notifications.'),
+              ),
+            );
+          }
+        case WaterReminderPermissionState.enabled:
+          await _reminderPermission.showTestReminder();
+        case WaterReminderPermissionState.unavailable:
+          break;
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not send the test reminder. Try again.')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _workingOnReminders = false);
+        unawaited(_readReminderPermission());
+      }
+    }
   }
 
   Future<void> _restoreDefaultAndLoad() async {
@@ -197,6 +298,7 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
         ),
       );
       unawaited(_refreshReminders());
+      unawaited(_explainRemindersAfterDefault());
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -325,6 +427,19 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
                                   ),
                                   const SizedBox(height: 12),
                                 ],
+                                if (_permission != WaterReminderPermissionState.unavailable) ...[
+                                  _WaterRemindersCard(
+                                    key: _reminderCardKey,
+                                    enabled: _permission == WaterReminderPermissionState.enabled,
+                                    needsSettings: _permission == WaterReminderPermissionState.settings,
+                                    expanded: _showReminderExplanation,
+                                    working: _workingOnReminders,
+                                    onExpand: () => setState(() => _showReminderExplanation = true),
+                                    onDismiss: () => setState(() => _showReminderExplanation = false),
+                                    onAction: _onReminderAction,
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
                                 _ScheduleCard(
                                   viewState: _viewState,
                                   schedule: _schedule,
@@ -352,6 +467,80 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen> {
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class _WaterRemindersCard extends StatelessWidget {
+  const _WaterRemindersCard({
+    super.key,
+    required this.enabled,
+    required this.needsSettings,
+    required this.expanded,
+    required this.working,
+    required this.onExpand,
+    required this.onDismiss,
+    required this.onAction,
+  });
+
+  final bool enabled;
+  final bool needsSettings;
+  final bool expanded;
+  final bool working;
+  final VoidCallback onExpand;
+  final VoidCallback onDismiss;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (enabled)
+              OutlinedButton.icon(
+                onPressed: working ? null : onAction,
+                icon: const Icon(Icons.notifications_active_outlined),
+                label: const Text('Send test reminder'),
+              )
+            else if (!expanded)
+              OutlinedButton.icon(
+                onPressed: onExpand,
+                icon: const Icon(Icons.notifications_outlined),
+                label: const Text('Enable water reminders'),
+              )
+            else ...[
+              Text('Enable water reminders', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              const Text(
+                'Allow notifications for a reminder the day before and on your block’s water supply day. Without a default block, you’ll get a reminder every other day to check the app.',
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'اطلاعات کی اجازت دیں تاکہ آپ کے بلاک میں پانی کی فراہمی سے ایک دن پہلے اور فراہمی والے دن یاد دہانی ملے۔ اگر کوئی بلاک بطور ڈیفالٹ مقرر نہ ہو تو ہر دوسرے دن ایپ دیکھنے کی یاد دہانی ملے گی۔',
+                textDirection: TextDirection.rtl,
+                textAlign: TextAlign.right,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  TextButton(onPressed: onDismiss, child: const Text('Not now / ابھی نہیں')),
+                  FilledButton(
+                    onPressed: working ? null : onAction,
+                    child: Text(needsSettings ? 'Open Settings / ترتیبات' : 'Allow / اجازت دیں'),
+                  ),
+                ],
+              ),
+            ],
+          ],
         ),
       ),
     );

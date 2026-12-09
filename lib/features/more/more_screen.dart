@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/responsive/layout_breakpoints.dart';
@@ -130,6 +131,8 @@ class MoreScreen extends StatelessWidget {
                 );
               },
             ),
+            const SizedBox(height: 24),
+            const AppBuildLabel(),
           ],
         ),
       );
@@ -140,9 +143,10 @@ class MoreScreen extends StatelessWidget {
       appBar: buildHeaderTopAppBar(context, showBackButton: showBackButton),
       body: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        itemCount: sections.length,
+        itemCount: sections.length + 1,
         separatorBuilder: (_, _) => const SizedBox(height: 16),
         itemBuilder: (context, index) {
+          if (index == sections.length) return const AppBuildLabel();
           final item = sections[index];
           return InkWell(
             onTap: () {
@@ -202,6 +206,42 @@ class MoreScreen extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// Reads built package metadata rather than duplicating pubspec version text.
+class AppBuildLabel extends StatefulWidget {
+  const AppBuildLabel({super.key});
+
+  @override
+  State<AppBuildLabel> createState() => _AppBuildLabelState();
+}
+
+class _AppBuildLabelState extends State<AppBuildLabel> {
+  late final Future<PackageInfo> _package = PackageInfo.fromPlatform();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<PackageInfo>(
+      future: _package,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const SizedBox.shrink();
+        }
+        final info = snapshot.data;
+        // A blocked/missing version.json on web must not show a stale value.
+        final label = info == null || info.version.trim().isEmpty ||
+                info.buildNumber.trim().isEmpty
+            ? 'App version unavailable'
+            : 'Version ${info.version} (build ${info.buildNumber})';
+        return Center(
+          child: SelectableText(
+            label,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        );
+      },
     );
   }
 }
