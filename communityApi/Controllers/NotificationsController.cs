@@ -1,5 +1,6 @@
 using Community.Api.Data;
 using Community.Api.DTOs.Notifications;
+using Community.Api.Services.Notifications;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,7 +8,7 @@ namespace Community.Api.Controllers;
 
 [ApiController]
 [Route("api/notifications")]
-public sealed class NotificationsController(ApplicationDbContext db) : ControllerBase
+public sealed class NotificationsController(ApplicationDbContext db, TimeProvider clock) : ControllerBase
 {
     const string DeviceHeader = "X-Device-Id";
 
@@ -19,9 +20,7 @@ public sealed class NotificationsController(ApplicationDbContext db) : Controlle
         if (!TryGetDeviceId(out var deviceId))
             return BadRequest(new { message = "X-Device-Id header is required." });
 
-        var query = db.DeviceNotifications
-            .AsNoTracking()
-            .Where(n => n.DeviceId == deviceId);
+        var query = Inbox(deviceId).AsNoTracking();
 
         if (unreadOnly)
             query = query.Where(n => !n.IsRead);
@@ -40,8 +39,7 @@ public sealed class NotificationsController(ApplicationDbContext db) : Controlle
         if (!TryGetDeviceId(out var deviceId))
             return BadRequest(new { message = "X-Device-Id header is required." });
 
-        var count = await db.DeviceNotifications
-            .CountAsync(n => n.DeviceId == deviceId && !n.IsRead, ct);
+        var count = await Inbox(deviceId).CountAsync(n => !n.IsRead, ct);
 
         return Ok(new { count });
     }
@@ -52,9 +50,8 @@ public sealed class NotificationsController(ApplicationDbContext db) : Controlle
         if (!TryGetDeviceId(out var deviceId))
             return BadRequest(new { message = "X-Device-Id header is required." });
 
-        var item = await db.DeviceNotifications
-            .AsNoTracking()
-            .FirstOrDefaultAsync(n => n.Id == id && n.DeviceId == deviceId, ct);
+        var item = await Inbox(deviceId).AsNoTracking()
+            .FirstOrDefaultAsync(n => n.Id == id, ct);
 
         if (item is null)
             return NotFound(new { message = "Notification not found." });
@@ -68,17 +65,16 @@ public sealed class NotificationsController(ApplicationDbContext db) : Controlle
         if (!TryGetDeviceId(out var deviceId))
             return BadRequest(new { message = "X-Device-Id header is required." });
 
-        var item = await db.DeviceNotifications
-            .FirstOrDefaultAsync(n => n.Id == id && n.DeviceId == deviceId, ct);
-        if (item is null)
-            return NotFound(new { message = "Notification not found." });
+        var now = clock.GetUtcNow().UtcDateTime;
+        var matching = NotificationRetention.CurrentInbox(db, deviceId, now)
+            .Where(n => n.Id == id);
+        var updated = await matching.Where(n => !n.IsRead)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(n => n.IsRead, true)
+                .SetProperty(n => n.ReadAtUtc, (DateTime?)now), ct);
 
-        if (!item.IsRead)
-        {
-            item.IsRead = true;
-            item.ReadAtUtc = DateTime.UtcNow;
-            await db.SaveChangesAsync(ct);
-        }
+        if (updated == 0 && !await matching.AnyAsync(ct))
+            return NotFound(new { message = "Notification not found." });
 
         return NoContent();
     }
@@ -89,20 +85,17 @@ public sealed class NotificationsController(ApplicationDbContext db) : Controlle
         if (!TryGetDeviceId(out var deviceId))
             return BadRequest(new { message = "X-Device-Id header is required." });
 
-        var unread = await db.DeviceNotifications
-            .Where(n => n.DeviceId == deviceId && !n.IsRead)
-            .ToListAsync(ct);
-
-        var now = DateTime.UtcNow;
-        foreach (var item in unread)
-        {
-            item.IsRead = true;
-            item.ReadAtUtc = now;
-        }
-
-        await db.SaveChangesAsync(ct);
-        return Ok(new { marked = unread.Count });
+        var now = clock.GetUtcNow().UtcDateTime;
+        var marked = await NotificationRetention.CurrentInbox(db, deviceId, now)
+            .Where(n => !n.IsRead)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(n => n.IsRead, true)
+                .SetProperty(n => n.ReadAtUtc, (DateTime?)now), ct);
+        return Ok(new { marked });
     }
+
+    IQueryable<Community.Api.Models.Notifications.DeviceNotification> Inbox(string deviceId) =>
+        NotificationRetention.CurrentInbox(db, deviceId, clock.GetUtcNow().UtcDateTime);
 
     bool TryGetDeviceId(out string deviceId)
     {

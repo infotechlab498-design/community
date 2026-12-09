@@ -83,6 +83,9 @@ builder.Services.AddScoped<FcmPushService>();
 builder.Services.AddScoped<NotificationDispatchService>();
 builder.Services.AddScoped<NotificationCampaignService>();
 builder.Services.AddHostedService<NotificationDispatchWorker>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<NotificationRetentionService>();
+builder.Services.AddHostedService<NotificationRetentionWorker>();
 
 builder.Services.AddCors(options =>
 {
