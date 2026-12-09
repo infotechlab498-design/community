@@ -28,7 +28,7 @@ class NotificationBootstrap {
   String? _pendingBlockId;
 
   Future<void>? _initializing;
-  Future<bool>? _permissionRequest;
+  Future<bool?>? _permissionRequest;
 
   Future<void> initialize() async {
     if (kIsWeb) return;
@@ -50,14 +50,14 @@ class NotificationBootstrap {
     }
   }
 
-  // Called after the home shell mounts; not before the first frame.
-  Future<bool> enableRemindersIfNeeded() async {
+  // Call only after the resident explicitly chooses Allow.
+  Future<bool?> requestPermission() async {
     if (kIsWeb ||
         (defaultTargetPlatform != TargetPlatform.android &&
             defaultTargetPlatform != TargetPlatform.iOS)) {
-      return false;
+      return null;
     }
-    final pending = _permissionRequest ??= _enableRemindersOnce();
+    final pending = _permissionRequest ??= _requestPermissionOnce();
     try {
       return await pending;
     } finally {
@@ -65,26 +65,22 @@ class NotificationBootstrap {
     }
   }
 
-  Future<bool> _enableRemindersOnce() async {
+  Future<bool?> _requestPermissionOnce() async {
     try {
       await _initializeLocal();
-      final service = LocalNotificationService.instance;
-      if (await service.areNotificationsEnabled()) {
-        unawaited(refreshReminders());
-        return true;
-      }
-      if (!await prefs.sectorNotificationsEnabled ||
-          await prefs.permissionPrompted) {
-        return false;
-      }
-      final granted = await service.requestPermission();
-      await prefs.setPermissionPrompted(true);
+      if (!_ready) return null;
+      final granted = await LocalNotificationService.instance.requestPermission();
       if (granted) unawaited(refreshReminders());
       return granted;
     } catch (error) {
       debugPrint('Unable to enable water reminders: ${error.runtimeType}');
-      return false;
+      return null;
     }
+  }
+
+  Future<void> showWaterTestReminder() async {
+    await _initializeLocal();
+    await LocalNotificationService.instance.showWaterTestReminder();
   }
 
   Future<void> refreshReminders() async {

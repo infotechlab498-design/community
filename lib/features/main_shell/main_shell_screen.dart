@@ -45,9 +45,6 @@ class MainShellScreenState extends State<MainShellScreen> {
     ShellNavigation.instance.setIndex(_currentIndex);
     ShellNavigation.instance.addListener(_onShellNav);
     NotificationBootstrap.instance.bindShellReady(_onNotificationNavigate);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) NotificationBootstrap.instance.enableRemindersIfNeeded();
-    });
   }
 
   void _onNotificationNavigate(int tab, {String? blockId}) {
