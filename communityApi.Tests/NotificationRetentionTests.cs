@@ -68,11 +68,11 @@ public sealed class NotificationRetentionTests
         db.AddRange(
             Notice(campaign, "inactive", expired),
             Notice(campaign, "active", expired.AddSeconds(1)),
-            new NotificationDelivery { Campaign = campaign, DeviceId = "inactive", CreatedAtUtc = expired },
-            new NotificationDelivery { Campaign = campaign, DeviceId = "active", CreatedAtUtc = Now },
-            new DevicePushToken { DeviceId = "inactive", LastSeenAtUtc = Now.AddDays(-30), IsActive = true },
-            new DevicePushToken { DeviceId = "active", LastSeenAtUtc = Now.AddDays(-30).AddSeconds(1), IsActive = true },
-            new DevicePushToken { DeviceId = "disabled", LastSeenAtUtc = Now, IsActive = false });
+            new NotificationDelivery { DeliveryStatus = NotificationDeliveryStatuses.Queued, Campaign = campaign, DeviceId = "inactive", CreatedAtUtc = expired },
+            new NotificationDelivery { DeliveryStatus = NotificationDeliveryStatuses.Queued, Campaign = campaign, DeviceId = "active", CreatedAtUtc = Now },
+            new DevicePushToken { Platform = "android", DeviceId = "inactive", LastSeenAtUtc = Now.AddDays(-30), IsActive = true },
+            new DevicePushToken { Platform = "android", DeviceId = "active", LastSeenAtUtc = Now.AddDays(-30).AddSeconds(1), IsActive = true },
+            new DevicePushToken { Platform = "android", DeviceId = "disabled", LastSeenAtUtc = Now, IsActive = false });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
