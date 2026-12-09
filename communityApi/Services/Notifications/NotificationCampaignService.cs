@@ -258,9 +258,11 @@ public sealed class NotificationCampaignService(
         if (campaign.Status is NotificationStatuses.Cancelled or NotificationStatuses.Paused)
             throw new InvalidOperationException("Cannot retry while paused or cancelled.");
 
+        var now = DateTime.UtcNow;
+        var cutoff = NotificationRetention.InboxCutoff(now);
         var failed = await db.NotificationDeliveries
             .Where(d => d.CampaignId == campaignId &&
-                        d.DeliveryStatus == NotificationDeliveryStatuses.Failed)
+                        d.DeliveryStatus == NotificationDeliveryStatuses.Failed && d.CreatedAtUtc > cutoff)
             .OrderByDescending(d => d.Id)
             .Take(200)
             .ToListAsync(ct);
@@ -268,8 +270,8 @@ public sealed class NotificationCampaignService(
         var retried = 0;
         foreach (var delivery in failed)
         {
-            var device = await db.DevicePushTokens
-                .FirstOrDefaultAsync(d => d.DeviceId == delivery.DeviceId && d.IsActive, ct);
+            var device = await NotificationRetention.CurrentDevices(db, now)
+                .FirstOrDefaultAsync(d => d.DeviceId == delivery.DeviceId, ct);
             if (device is null)
                 continue;
 

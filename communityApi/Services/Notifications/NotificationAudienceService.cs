@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Community.Api.Services.Notifications;
 
-public sealed class NotificationAudienceService(ApplicationDbContext db)
+public sealed class NotificationAudienceService(ApplicationDbContext db, TimeProvider clock)
 {
     public async Task<int> EstimateCountAsync(AudienceConfig audience, CancellationToken ct)
     {
@@ -28,7 +28,7 @@ public sealed class NotificationAudienceService(ApplicationDbContext db)
     }
 
     IQueryable<DevicePushToken> ActiveDevices() =>
-        db.DevicePushTokens.AsNoTracking().Where(d => d.IsActive);
+        NotificationRetention.CurrentDevices(db, clock.GetUtcNow().UtcDateTime).AsNoTracking();
 
     static IQueryable<DevicePushToken> ApplyAudience(
         IQueryable<DevicePushToken> query,
