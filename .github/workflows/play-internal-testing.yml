@@ -7,6 +7,12 @@ on:
         type: choice
         default: check
         options: [check, signed_bundle, internal_draft]
+      backend:
+        description: MonsterASP is for read-only Internal Testing; never promote its bundle
+        type: choice
+        required: true
+        default: production
+        options: [production, monsterasp_staging]
       version_code:
         description: Required for signed modes; use a new number above every prior Play upload
         required: false
@@ -26,6 +32,7 @@ jobs:
     timeout-minutes: 40
     env:
       MODE: ${{ inputs.mode }}
+      BACKEND: ${{ inputs.backend }}
       VERSION_CODE: ${{ inputs.version_code }}
       FLUTTER_REVISION: c197ca5199e9ee5661e865596c9c07294dfab51c
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
@@ -33,6 +40,16 @@ jobs:
       - name: Validate release scope
         run: |
           set -euo pipefail
+          case "$BACKEND" in
+            production) ;;
+            monsterasp_staging)
+              if [[ "$MODE" != signed_bundle ]]; then
+                echo "MonsterASP uses signed_bundle for manual Internal Testing upload only." >&2
+                exit 1
+              fi
+              ;;
+            *) exit 1 ;;
+          esac
           case "$MODE" in
             check) ;;
             signed_bundle|internal_draft)
@@ -85,7 +102,13 @@ jobs:
             flutter build appbundle --release --no-pub
           else
             test -s android/key.properties
-            flutter build appbundle --release --no-pub --build-number "$VERSION_CODE"
+            args=(--build-number "$VERSION_CODE")
+            if [[ "$BACKEND" == monsterasp_staging ]]; then
+              name="$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+.*/\1/p' pubspec.yaml)"
+              test -n "$name"
+              args+=(--dart-define=API_BASE_URL=https://nhub.runasp.net --build-name "${name}-monsterasp")
+            fi
+            flutter build appbundle --release --no-pub "${args[@]}"
           fi
       - name: Verify signed bundle against the registered upload certificate
         if: inputs.mode != 'check'
@@ -98,11 +121,23 @@ jobs:
           grep -q 'jar verified' "$RUNNER_TEMP/neighborhub-jarsigner.log"
           keytool -J-Duser.language=en -J-Duser.country=US -printcert -jarfile "$bundle" > "$RUNNER_TEMP/neighborhub-cert.txt"
           python3 tools/release/prepare_android_signing.py --verify-bundle-cert "$RUNNER_TEMP/neighborhub-cert.txt"
+      - name: Verify MonsterASP is compiled into Android and mark internal-only
+        if: inputs.backend == 'monsterasp_staging'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile('build/app/outputs/bundle/release/app-release.aab') as bundle:
+              libraries = [name for name in bundle.namelist() if name.startswith('base/lib/') and name.endswith('/libapp.so')]
+              if not libraries or any(b'https://nhub.runasp.net' not in bundle.read(name) for name in libraries):
+                  raise SystemExit('MonsterASP URL was not found in every Android ABI.')
+          PY
+          echo 'MonsterASP read-only staging bundle. Upload to Internal Testing only; do not promote.' >> "$GITHUB_STEP_SUMMARY"
       - name: Keep signed bundle available for manual upload
         if: inputs.mode != 'check'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: neighborhub-signed-${{ inputs.version_code }}
+          name: neighborhub-signed-${{ inputs.version_code }}${{ inputs.backend == 'monsterasp_staging' && '-monsterasp-internal-only' || '' }}
           path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 3
