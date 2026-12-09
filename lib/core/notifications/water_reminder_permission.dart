@@ -89,13 +89,6 @@ class WaterReminderPermission {
     }
   }
 
-  Future<void> showTestReminder() async {
-    if (await state() != WaterReminderPermissionState.enabled) {
-      throw StateError('Water reminders are disabled');
-    }
-    await NotificationBootstrap.instance.showWaterTestReminder();
-  }
-
   /// Automatically expand the contextual explanation only once. It remains
   /// reachable from the persistent button even after dismissal.
   Future<bool> consumeFirstDefaultExplanation() async {

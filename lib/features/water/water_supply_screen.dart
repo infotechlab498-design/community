@@ -152,14 +152,13 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
             );
           }
         case WaterReminderPermissionState.enabled:
-          await _reminderPermission.showTestReminder();
         case WaterReminderPermissionState.unavailable:
           break;
       }
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not send the test reminder. Try again.')),
+        const SnackBar(content: Text('Could not enable water reminders. Try again.')),
       );
     } finally {
       if (mounted) {
@@ -427,10 +426,9 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
                                   ),
                                   const SizedBox(height: 12),
                                 ],
-                                if (_permission != WaterReminderPermissionState.unavailable) ...[
+                                if (_canEnableReminders) ...[
                                   _WaterRemindersCard(
                                     key: _reminderCardKey,
-                                    enabled: _permission == WaterReminderPermissionState.enabled,
                                     needsSettings: _permission == WaterReminderPermissionState.settings,
                                     expanded: _showReminderExplanation,
                                     working: _workingOnReminders,
@@ -476,7 +474,6 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
 class _WaterRemindersCard extends StatelessWidget {
   const _WaterRemindersCard({
     super.key,
-    required this.enabled,
     required this.needsSettings,
     required this.expanded,
     required this.working,
@@ -485,7 +482,6 @@ class _WaterRemindersCard extends StatelessWidget {
     required this.onAction,
   });
 
-  final bool enabled;
   final bool needsSettings;
   final bool expanded;
   final bool working;
@@ -502,13 +498,7 @@ class _WaterRemindersCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (enabled)
-              OutlinedButton.icon(
-                onPressed: working ? null : onAction,
-                icon: const Icon(Icons.notifications_active_outlined),
-                label: const Text('Send test reminder'),
-              )
-            else if (!expanded)
+            if (!expanded)
               OutlinedButton.icon(
                 onPressed: onExpand,
                 icon: const Icon(Icons.notifications_outlined),
