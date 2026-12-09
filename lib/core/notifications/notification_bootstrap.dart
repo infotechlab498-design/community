@@ -78,11 +78,6 @@ class NotificationBootstrap {
     }
   }
 
-  Future<void> showWaterTestReminder() async {
-    await _initializeLocal();
-    await LocalNotificationService.instance.showWaterTestReminder();
-  }
-
   Future<void> refreshReminders() async {
     if (kIsWeb ||
         (defaultTargetPlatform != TargetPlatform.android &&

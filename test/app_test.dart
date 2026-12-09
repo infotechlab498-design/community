@@ -27,7 +27,6 @@ class _ReminderPermissionFake implements WaterReminderPermission {
   var explanationShown = false;
   var requests = 0;
   var settingsOpened = 0;
-  var tests = 0;
 
   @override
   Future<WaterReminderPermissionState> state() async => status;
@@ -43,11 +42,6 @@ class _ReminderPermissionFake implements WaterReminderPermission {
   Future<bool> openSettings() async {
     settingsOpened++;
     return true;
-  }
-
-  @override
-  Future<void> showTestReminder() async {
-    tests++;
   }
 
   @override
@@ -429,11 +423,8 @@ void main() {
       await tester.tap(allow);
       await tester.pumpAndSettle();
       expect(permission.requests, 1);
-      final test = find.text('Send test reminder');
-      await tester.ensureVisible(test);
-      await tester.tap(test);
-      await tester.pumpAndSettle();
-      expect(permission.tests, 1);
+      expect(find.text('Send test reminder'), findsNothing);
+      expect(find.text('Enable water reminders'), findsNothing);
       expect(permission.settingsOpened, 0);
     });
 
