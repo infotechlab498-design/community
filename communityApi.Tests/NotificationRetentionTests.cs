@@ -89,8 +89,27 @@ public sealed class NotificationRetentionTests
         Assert.Equal(campaign.Id, (await db.NotificationCampaigns.SingleAsync()).Id);
     }
 
-    private static ApplicationDbContext CreateDb(SqliteConnection connection) =>
-        new(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options);
+    private static ApplicationDbContext CreateDb(SqliteConnection connection)
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>();
+        var password = Environment.GetEnvironmentVariable("NH_SQL_RETENTION_TEST_PASSWORD");
+        if (string.IsNullOrEmpty(password))
+            return new ApplicationDbContext(options.UseSqlite(connection).Options);
+
+        // Deliberately accept only a password, never a server/connection string.
+        // The target is always the disposable loopback container with a new database.
+        var sql = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder
+        {
+            DataSource = "127.0.0.1,14330",
+            InitialCatalog = "NeighborHubRetentionTest_" + Guid.NewGuid().ToString("N"),
+            UserID = "sa",
+            Password = password,
+            Encrypt = true,
+            TrustServerCertificate = true,
+            ConnectTimeout = 10
+        };
+        return new ApplicationDbContext(options.UseSqlServer(sql.ConnectionString).Options);
+    }
 
     private static NotificationCampaign NewCampaign() => new()
     {
