@@ -39,7 +39,7 @@ void main() {
           isAndroid: false,
           isWeb: true,
         ),
-        'https://usama498.bsite.net',
+        'https://nhub.runasp.net',
       );
     });
 
