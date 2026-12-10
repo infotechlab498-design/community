@@ -10,6 +10,19 @@ namespace Community.Api.Controllers;
 [Route("api/contacts")]
 public sealed class ContactsController(ApplicationDbContext context) : ControllerBase
 {
+    [HttpGet("categories")]
+    [AllowAnonymous]
+    public async Task<ActionResult<List<ContactCategoryDto>>> GetCategories(CancellationToken ct)
+    {
+        var categories = await context.ContactCategories.AsNoTracking()
+            .OrderBy(x => x.SortOrder)
+            .ThenBy(x => x.Name)
+            .ThenBy(x => x.Code)
+            .ToListAsync(ct);
+
+        return Ok(categories.Select(ContactCategoryDto.From).ToList());
+    }
+
     [HttpGet]
     [AllowAnonymous]
     public async Task<ActionResult<List<ContactDto>>> GetContacts(

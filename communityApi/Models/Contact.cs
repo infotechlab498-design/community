@@ -4,7 +4,7 @@ public class Contact
 {
     public int Id { get; set; }
 
-    // Allowed values: Emergency, Security, Maintenance, Water, Shuttle.
+    // Stable code from the contact category catalog; legacy codes are retained.
     public required string Category { get; set; }
 
     public required string Name { get; set; }

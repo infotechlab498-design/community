@@ -16,6 +16,19 @@ class ContactCategory {
   ];
 }
 
+class ContactCategoryInfo {
+  final String code;
+  final String name;
+
+  const ContactCategoryInfo({required this.code, required this.name});
+
+  factory ContactCategoryInfo.fromJson(Map<String, dynamic> json) =>
+      ContactCategoryInfo(
+        code: json['code'] as String,
+        name: json['name'] as String,
+      );
+}
+
 class CommunityContact {
   final int id;
   final String category;
@@ -48,11 +61,11 @@ class CommunityContact {
   }
 
   Map<String, dynamic> toRequestJson() => {
-        'category': category,
-        'name': name,
-        'description': description,
-        'phoneNumber': phoneNumber,
-        'secondaryNumber': secondaryNumber,
-        'sortOrder': sortOrder,
-      };
+    'category': category,
+    'name': name,
+    'description': description,
+    'phoneNumber': phoneNumber,
+    'secondaryNumber': secondaryNumber,
+    'sortOrder': sortOrder,
+  };
 }

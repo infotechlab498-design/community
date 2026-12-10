@@ -3,6 +3,7 @@ using Community.Api.DTOs;
 using Community.Api.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Community.Api.Controllers.Admin;
 
@@ -17,7 +18,11 @@ public sealed class AdminContactsController(ApplicationDbContext context) : Cont
         CancellationToken ct)
     {
         var contact = new Contact { Category = "", Name = "" };
-        request.ApplyTo(contact);
+        var categoryCode = await FindCategoryCode(request.Category, ct);
+        if (categoryCode is null)
+            return BadRequest(new { message = "Select an existing contact category." });
+
+        request.ApplyTo(contact, categoryCode);
 
         context.Contacts.Add(contact);
         await context.SaveChangesAsync(ct);
@@ -35,11 +40,21 @@ public sealed class AdminContactsController(ApplicationDbContext context) : Cont
         if (contact is null)
             return NotFound(new { message = "Contact not found." });
 
-        request.ApplyTo(contact);
+        var categoryCode = await FindCategoryCode(request.Category, ct);
+        if (categoryCode is null)
+            return BadRequest(new { message = "Select an existing contact category." });
+
+        request.ApplyTo(contact, categoryCode);
         await context.SaveChangesAsync(ct);
 
         return Ok(ContactDto.From(contact));
     }
+
+    private Task<string?> FindCategoryCode(string code, CancellationToken ct) =>
+        context.ContactCategories.AsNoTracking()
+            .Where(x => x.Code == code.Trim())
+            .Select(x => (string?)x.Code)
+            .SingleOrDefaultAsync(ct);
 
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)

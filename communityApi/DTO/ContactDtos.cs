@@ -28,9 +28,7 @@ public sealed class SaveContactRequest
     public const string PhonePattern = @"^[0-9+\-\s()]{3,30}$";
 
     [Required]
-    [RegularExpression(
-        "^(Emergency|Security|Maintenance|Water|Shuttle)$",
-        ErrorMessage = "Category must be Emergency, Security, Maintenance, Water, or Shuttle.")]
+    [StringLength(50)]
     public string Category { get; init; } = "";
 
     [Required]
@@ -49,9 +47,9 @@ public sealed class SaveContactRequest
     [Range(0, 1000)]
     public int SortOrder { get; init; }
 
-    public void ApplyTo(Contact entity)
+    public void ApplyTo(Contact entity, string categoryCode)
     {
-        entity.Category = Category;
+        entity.Category = categoryCode;
         entity.Name = Name.Trim();
         entity.Description = Normalize(Description);
         entity.PhoneNumber = Normalize(PhoneNumber);
