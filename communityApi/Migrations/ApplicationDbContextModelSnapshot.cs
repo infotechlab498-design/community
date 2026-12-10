@@ -53,6 +53,33 @@ namespace communityApi.Migrations
                     b.ToTable("Admins");
                 });
 
+            modelBuilder.Entity("Community.Api.Models.ContactCategory", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Code");
+
+                    b.HasIndex("NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("ContactCategories", (string)null);
+                });
+
             modelBuilder.Entity("Community.Api.Models.Contact", b =>
                 {
                     b.Property<int>("Id")

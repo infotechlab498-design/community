@@ -36,6 +36,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<GymSession> GymSessions => Set<GymSession>();
 
     public DbSet<Contact> Contacts => Set<Contact>();
+    public DbSet<ContactCategory> ContactCategories => Set<ContactCategory>();
 
     public DbSet<Hospital> Hospitals => Set<Hospital>();
 
@@ -188,6 +189,16 @@ public class ApplicationDbContext : DbContext
             entity.Property(x => x.Audience).HasMaxLength(10).IsRequired();
             entity.Property(x => x.StartTime).HasMaxLength(5).IsRequired();
             entity.Property(x => x.EndTime).HasMaxLength(5).IsRequired();
+        });
+
+        modelBuilder.Entity<ContactCategory>(entity =>
+        {
+            entity.ToTable("ContactCategories");
+            entity.HasKey(x => x.Code);
+            entity.Property(x => x.Code).HasMaxLength(50);
+            entity.Property(x => x.Name).HasMaxLength(50).IsRequired();
+            entity.Property(x => x.NormalizedName).HasMaxLength(100).IsRequired();
+            entity.HasIndex(x => x.NormalizedName).IsUnique();
         });
 
         modelBuilder.Entity<Contact>(entity =>

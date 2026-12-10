@@ -14,15 +14,28 @@ import '../../shared/widgets/header_top_app_bar.dart';
 class ContactsScreen extends StatefulWidget {
   final bool showBackButton;
 
-  const ContactsScreen({super.key, this.showBackButton = true});
+  final ContactsRepository? contactsRepository;
+  final HospitalsRepository? hospitalsRepository;
+
+  const ContactsScreen({
+    super.key,
+    this.showBackButton = true,
+    this.contactsRepository,
+    this.hospitalsRepository,
+  });
 
   @override
   State<ContactsScreen> createState() => _ContactsScreenState();
 }
 
 class _ContactsScreenState extends State<ContactsScreen> {
-  final ContactsRepository _contactsRepository = ContactsRepository();
-  final HospitalsRepository _hospitalsRepository = HospitalsRepository();
+  late final ContactsRepository _contactsRepository =
+      widget.contactsRepository ?? ContactsRepository();
+  late final HospitalsRepository _hospitalsRepository =
+      widget.hospitalsRepository ?? HospitalsRepository();
+
+  List<ContactCategoryInfo> _categories = const [];
+  bool _categoryLoadFailed = false;
 
   List<CommunityContact> _contacts = const [];
   List<Hospital> _hospitals = const [];
@@ -44,11 +57,15 @@ class _ContactsScreenState extends State<ContactsScreen> {
       final results = await Future.wait([
         _contactsRepository.fetchContacts(),
         _hospitalsRepository.fetchHospitals(),
+        _fetchCategories(),
       ]);
       if (!mounted) return;
       setState(() {
         _contacts = results[0] as List<CommunityContact>;
         _hospitals = results[1] as List<Hospital>;
+        final categories = results[2] as List<ContactCategoryInfo>?;
+        _categoryLoadFailed = categories == null;
+        if (categories != null) _categories = categories;
         _loading = false;
       });
     } on ApiException catch (e) {
@@ -57,6 +74,17 @@ class _ContactsScreenState extends State<ContactsScreen> {
         _loading = false;
         _error = e.message;
       });
+    }
+  }
+
+  Future<List<ContactCategoryInfo>?> _fetchCategories() async {
+    try {
+      return await _contactsRepository.fetchCategories();
+    } on ApiException catch (e) {
+      if (e.isNotFound) {
+        return const []; // Older backend still serves built-ins.
+      }
+      return null; // Keep essential contacts visible if the catalog fails.
     }
   }
 
@@ -79,7 +107,10 @@ class _ContactsScreenState extends State<ContactsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.backgroundWhite,
-      appBar: buildHeaderTopAppBar(context, showBackButton: widget.showBackButton),
+      appBar: buildHeaderTopAppBar(
+        context,
+        showBackButton: widget.showBackButton,
+      ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: SingleChildScrollView(
@@ -134,10 +165,16 @@ class _ContactsScreenState extends State<ContactsScreen> {
     final emergency = _inCategory(ContactCategory.emergency);
     final security = _inCategory(ContactCategory.security);
     final maintenance = _inCategory(ContactCategory.maintenance);
+    final additionalCategories = _categories.where(
+      (category) => !ContactCategory.all.contains(category.code),
+    );
 
     return [
       for (var i = 0; i < emergency.length; i++)
-        _EmergencyCard(contact: emergency[i], style: _emergencyStyles[i % _emergencyStyles.length]),
+        _EmergencyCard(
+          contact: emergency[i],
+          style: _emergencyStyles[i % _emergencyStyles.length],
+        ),
       if (emergency.isNotEmpty) const SizedBox(height: 16),
       if (security.isNotEmpty)
         _DirectorySection(
@@ -151,6 +188,17 @@ class _ContactsScreenState extends State<ContactsScreen> {
           contacts: maintenance,
         ),
       _HospitalsSection(hospitals: _hospitals, onOpen: _openInMaps),
+      if (_categoryLoadFailed)
+        TextButton(
+          onPressed: _load,
+          child: const Text('Could not refresh categories. Try again'),
+        ),
+      for (final category in additionalCategories)
+        if (_inCategory(category.code).isNotEmpty)
+          _DirectorySection(
+            title: category.name,
+            contacts: _inCategory(category.code),
+          ),
     ];
   }
 }
@@ -160,19 +208,27 @@ class _EmergencyStyle {
   final Color? background;
   final Color textColor;
 
-  const _EmergencyStyle({this.gradient, this.background, this.textColor = Colors.white});
+  const _EmergencyStyle({
+    this.gradient,
+    this.background,
+    this.textColor = Colors.white,
+  });
 }
 
 const List<_EmergencyStyle> _emergencyStyles = [
   _EmergencyStyle(
-    gradient: LinearGradient(colors: [AppColors.fireDarkRed, AppColors.fireLightRed]),
+    gradient: LinearGradient(
+      colors: [AppColors.fireDarkRed, AppColors.fireLightRed],
+    ),
   ),
   _EmergencyStyle(background: AppColors.primaryPurple),
   _EmergencyStyle(
     gradient: LinearGradient(colors: [Color(0xFF2C3436), Color(0xFF747C7E)]),
   ),
   _EmergencyStyle(
-    gradient: LinearGradient(colors: [AppColors.fireDarkRed, AppColors.fireLightRed]),
+    gradient: LinearGradient(
+      colors: [AppColors.fireDarkRed, AppColors.fireLightRed],
+    ),
   ),
   _EmergencyStyle(background: Color(0xFFDEED3A), textColor: AppColors.textDark),
   _EmergencyStyle(background: AppColors.primaryPurple),
@@ -180,7 +236,9 @@ const List<_EmergencyStyle> _emergencyStyles = [
 
 String _badgeFor(String name) {
   final lower = name.toLowerCase();
-  if (lower.contains('medical') || lower.contains('hospital') || lower.contains('ambulance')) {
+  if (lower.contains('medical') ||
+      lower.contains('hospital') ||
+      lower.contains('ambulance')) {
     return AppAssets.medicalIcon;
   }
   if (lower.contains('police') || lower.contains('security')) {
@@ -192,10 +250,18 @@ String _badgeFor(String name) {
 String _serviceIconFor(CommunityContact contact) {
   final lower = contact.name.toLowerCase();
   if (lower.contains('gate')) return AppAssets.communityGateIcon;
-  if (lower.contains('patrol') || lower.contains('security')) return AppAssets.neighborhoodPatrol;
-  if (lower.contains('plumb') || lower.contains('water')) return AppAssets.plumbing;
-  if (lower.contains('electric') || lower.contains('power')) return AppAssets.electricity;
-  if (contact.category == ContactCategory.security) return AppAssets.neighborhoodPatrol;
+  if (lower.contains('patrol') || lower.contains('security')) {
+    return AppAssets.neighborhoodPatrol;
+  }
+  if (lower.contains('plumb') || lower.contains('water')) {
+    return AppAssets.plumbing;
+  }
+  if (lower.contains('electric') || lower.contains('power')) {
+    return AppAssets.electricity;
+  }
+  if (contact.category == ContactCategory.security) {
+    return AppAssets.neighborhoodPatrol;
+  }
   return AppAssets.buildingMain;
 }
 
@@ -243,15 +309,24 @@ class _EmergencyCard extends StatelessWidget {
                   ),
                 ),
               ),
-              Image.asset(_badgeFor(contact.name), width: 28, height: 28, fit: BoxFit.contain),
+              Image.asset(
+                _badgeFor(contact.name),
+                width: 28,
+                height: 28,
+                fit: BoxFit.contain,
+              ),
             ],
           ),
           const SizedBox(height: 8),
-          if (contact.phoneNumber != null) PlainPhoneText(contact.phoneNumber!, style: numberStyle),
+          if (contact.phoneNumber != null)
+            PlainPhoneText(contact.phoneNumber!, style: numberStyle),
           if (contact.secondaryNumber != null)
             PlainPhoneText(contact.secondaryNumber!, style: numberStyle),
           if (contact.phoneNumber == null && contact.secondaryNumber == null)
-            Text(contact.description ?? 'Number coming soon', style: numberStyle),
+            Text(
+              contact.description ?? 'Number coming soon',
+              style: numberStyle,
+            ),
         ],
       ),
     );
@@ -263,7 +338,11 @@ class _DirectorySection extends StatelessWidget {
   final String? badge;
   final List<CommunityContact> contacts;
 
-  const _DirectorySection({required this.title, this.badge, required this.contacts});
+  const _DirectorySection({
+    required this.title,
+    this.badge,
+    required this.contacts,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -301,7 +380,10 @@ class _DirectorySection extends StatelessWidget {
               ),
               if (badge != null)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0x8FFACC15),
                     borderRadius: BorderRadius.circular(999),
@@ -332,7 +414,10 @@ class _ServiceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final numbers = [contact.phoneNumber, contact.secondaryNumber].whereType<String>().toList();
+    final numbers = [
+      contact.phoneNumber,
+      contact.secondaryNumber,
+    ].whereType<String>().toList();
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
@@ -343,7 +428,12 @@ class _ServiceRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Image.asset(_serviceIconFor(contact), width: 40, height: 40, fit: BoxFit.contain),
+          Image.asset(
+            _serviceIconFor(contact),
+            width: 40,
+            height: 40,
+            fit: BoxFit.contain,
+          ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -370,7 +460,10 @@ class _ServiceRow extends StatelessWidget {
                 if (contact.description != null)
                   Text(
                     contact.description!,
-                    style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                    style: const TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 12,
+                    ),
                   ),
               ],
             ),
@@ -437,7 +530,10 @@ class _HospitalsSection extends StatelessWidget {
                             color: AppColors.lightPurpleBg,
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Icon(Icons.local_hospital_rounded, color: AppColors.primaryPurple),
+                          child: const Icon(
+                            Icons.local_hospital_rounded,
+                            color: AppColors.primaryPurple,
+                          ),
                         ),
                         const SizedBox(width: 14),
                         Expanded(
@@ -455,12 +551,19 @@ class _HospitalsSection extends StatelessWidget {
                               const SizedBox(height: 2),
                               Text(
                                 hospital.address,
-                                style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                                style: const TextStyle(
+                                  color: AppColors.textMuted,
+                                  fontSize: 12,
+                                ),
                               ),
                             ],
                           ),
                         ),
-                        const Icon(Icons.open_in_new_rounded, color: AppColors.primaryPurple, size: 20),
+                        const Icon(
+                          Icons.open_in_new_rounded,
+                          color: AppColors.primaryPurple,
+                          size: 20,
+                        ),
                       ],
                     ),
                   ),

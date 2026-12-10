@@ -7,14 +7,18 @@ import '../../../shared/widgets/async_state_views.dart';
 import '../admin_common.dart';
 
 class AdminContactsScreen extends StatefulWidget {
-  const AdminContactsScreen({super.key});
+  final ContactsRepository? repository;
+
+  const AdminContactsScreen({super.key, this.repository});
 
   @override
   State<AdminContactsScreen> createState() => _AdminContactsScreenState();
 }
 
 class _AdminContactsScreenState extends State<AdminContactsScreen> {
-  final ContactsRepository _repository = ContactsRepository();
+  late final ContactsRepository _repository =
+      widget.repository ?? ContactsRepository();
+  List<ContactCategoryInfo> _categories = const [];
   List<CommunityContact> _contacts = const [];
   bool _loading = true;
   String? _error;
@@ -32,10 +36,16 @@ class _AdminContactsScreenState extends State<AdminContactsScreen> {
       _error = null;
     });
     try {
-      final contacts = await _repository.fetchContacts();
+      final results = await Future.wait([
+        _repository.fetchContacts(),
+        _repository.fetchCategories(),
+      ]);
+      final contacts = results[0] as List<CommunityContact>;
+      final categories = results[1] as List<ContactCategoryInfo>;
       if (!mounted) return;
       setState(() {
         _contacts = contacts;
+        _categories = categories;
         _loading = false;
       });
     } on ApiException catch (e) {
@@ -47,13 +57,35 @@ class _AdminContactsScreenState extends State<AdminContactsScreen> {
     }
   }
 
-  Future<void> _openForm([CommunityContact? contact]) async {
+  Future<void> _addCategory() async {
+    final category = await showDialog<ContactCategoryInfo>(
+      context: context,
+      builder: (_) => _AddCategoryDialog(repository: _repository),
+    );
+    if (!mounted || category == null) return;
+    showAdminSuccess(context, '${category.name} added.');
+    await _load();
+  }
+
+  List<ContactCategoryInfo> get _editableCategories => [
+    ..._categories,
+    for (final code in _contacts.map((c) => c.category).toSet())
+      if (!_categories.any((c) => c.code == code))
+        ContactCategoryInfo(code: code, name: code),
+  ];
+
+  Future<void> _openForm({CommunityContact? contact, String? category}) async {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => _ContactForm(repository: _repository, contact: contact),
+        builder: (_) => _ContactForm(
+          repository: _repository,
+          contact: contact,
+          categories: _categories,
+          initialCategory: category,
+        ),
       ),
     );
-    if (saved == true) _load();
+    if (mounted && saved == true) await _load();
   }
 
   Future<void> _delete(CommunityContact contact) async {
@@ -62,7 +94,9 @@ class _AdminContactsScreenState extends State<AdminContactsScreen> {
     try {
       await _repository.delete(contact.id);
       if (!mounted) return;
-      setState(() => _contacts = _contacts.where((c) => c.id != contact.id).toList());
+      setState(
+        () => _contacts = _contacts.where((c) => c.id != contact.id).toList(),
+      );
       showAdminSuccess(context, '${contact.name} deleted.');
     } catch (e) {
       if (mounted) handleAdminError(context, e);
@@ -76,7 +110,7 @@ class _AdminContactsScreenState extends State<AdminContactsScreen> {
     return Scaffold(
       backgroundColor: adminBackground,
       appBar: buildAdminAppBar('Contacts', onRefresh: _loading ? null : _load),
-      floatingActionButton: _loading || _error != null
+      floatingActionButton: _loading || _error != null || _categories.isEmpty
           ? null
           : FloatingActionButton.extended(
               onPressed: () => _openForm(),
@@ -107,44 +141,84 @@ class _AdminContactsScreenState extends State<AdminContactsScreen> {
             title: 'Community Contacts',
             subtitle: 'Numbers are shown to residents as plain text. Water and Shuttle contacts appear on those screens.',
           ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: _addCategory,
+              icon: const Icon(Icons.create_new_folder_outlined),
+              label: const Text('Add category'),
+            ),
+          ),
           if (_contacts.isEmpty)
             const EmptyStateView(
               icon: Icons.contact_phone_outlined,
               title: 'No contacts yet',
               message: 'Tap "Add contact" to create the first number.',
             ),
-          for (final category in ContactCategory.all) ..._buildCategory(category),
+          for (final category in _editableCategories)
+            ..._buildCategory(category),
         ],
       ),
     );
   }
 
-  List<Widget> _buildCategory(String category) {
-    final items = _contacts.where((c) => c.category == category).toList();
-    if (items.isEmpty) return const [];
+  List<Widget> _buildCategory(ContactCategoryInfo category) {
+    final items = _contacts.where((c) => c.category == category.code).toList();
+    final isRegistered = _categories.any((c) => c.code == category.code);
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-        child: Text(
-          category,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: adminPrimary),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                category.name,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: adminPrimary,
+                ),
+              ),
+            ),
+            if (isRegistered)
+              IconButton(
+                tooltip: 'Add contact to ${category.name}',
+                onPressed: () => _openForm(category: category.code),
+                icon: const Icon(Icons.person_add_alt_1_outlined),
+              ),
+          ],
         ),
       ),
+      if (items.isEmpty)
+        const Padding(
+          padding: EdgeInsets.only(left: 4, bottom: 8),
+          child: Text('No contacts in this category yet.'),
+        ),
       for (final contact in items)
         Card(
           color: Colors.white,
           margin: const EdgeInsets.only(bottom: 10),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
           child: ListTile(
-            title: Text(contact.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text(
-              [contact.phoneNumber, contact.secondaryNumber, contact.description]
-                  .whereType<String>()
-                  .join('\n'),
+            title: Text(
+              contact.name,
+              style: const TextStyle(fontWeight: FontWeight.w600),
             ),
-            isThreeLine: contact.secondaryNumber != null ||
+            subtitle: Text(
+              [
+                contact.phoneNumber,
+                contact.secondaryNumber,
+                contact.description,
+              ].whereType<String>().join('\n'),
+            ),
+            isThreeLine:
+                contact.secondaryNumber != null ||
                 (contact.phoneNumber != null && contact.description != null),
-            onTap: () => _openForm(contact),
+            onTap: _categories.isEmpty
+                ? null
+                : () => _openForm(contact: contact),
             trailing: _deleting.contains(contact.id)
                 ? const SizedBox(
                     width: 24,
@@ -153,7 +227,10 @@ class _AdminContactsScreenState extends State<AdminContactsScreen> {
                   )
                 : IconButton(
                     tooltip: 'Delete',
-                    icon: Icon(Icons.delete_outline, color: Colors.red.shade700),
+                    icon: Icon(
+                      Icons.delete_outline,
+                      color: Colors.red.shade700,
+                    ),
                     onPressed: () => _delete(contact),
                   ),
           ),
@@ -162,11 +239,98 @@ class _AdminContactsScreenState extends State<AdminContactsScreen> {
   }
 }
 
+class _AddCategoryDialog extends StatefulWidget {
+  final ContactsRepository repository;
+
+  const _AddCategoryDialog({required this.repository});
+
+  @override
+  State<_AddCategoryDialog> createState() => _AddCategoryDialogState();
+}
+
+class _AddCategoryDialogState extends State<_AddCategoryDialog> {
+  final _controller = TextEditingController();
+  final _form = GlobalKey<FormState>();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving || !_form.currentState!.validate()) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final category = await widget.repository.createCategory(
+        _controller.text.trim(),
+      );
+      if (mounted) Navigator.of(context).pop(category);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = e is ApiException
+              ? e.message
+              : 'Could not add the category.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AlertDialog(
+      title: const Text('Add contact category'),
+      content: Form(
+        key: _form,
+        child: TextFormField(
+          controller: _controller,
+          autofocus: true,
+          enabled: !_saving,
+          maxLength: 50,
+          decoration: InputDecoration(
+            labelText: 'Category name',
+            errorText: _error,
+          ),
+          validator: (value) =>
+              value == null || value.trim().isEmpty ? 'Enter a name.' : null,
+          onFieldSubmitted: (_) => _save(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: Text(_saving ? 'Adding…' : 'Add category'),
+        ),
+      ],
+    ),
+  );
+}
+
 class _ContactForm extends StatefulWidget {
   final ContactsRepository repository;
   final CommunityContact? contact;
 
-  const _ContactForm({required this.repository, required this.contact});
+  final List<ContactCategoryInfo> categories;
+  final String? initialCategory;
+
+  const _ContactForm({
+    required this.repository,
+    required this.contact,
+    required this.categories,
+    this.initialCategory,
+  });
 
   @override
   State<_ContactForm> createState() => _ContactFormState();
@@ -181,7 +345,7 @@ class _ContactFormState extends State<_ContactForm> {
   late final TextEditingController _phone;
   late final TextEditingController _secondary;
   late final TextEditingController _sortOrder;
-  late String _category;
+  String? _category;
   bool _saving = false;
 
   bool get _isEdit => widget.contact != null;
@@ -195,7 +359,12 @@ class _ContactFormState extends State<_ContactForm> {
     _phone = TextEditingController(text: c?.phoneNumber ?? '');
     _secondary = TextEditingController(text: c?.secondaryNumber ?? '');
     _sortOrder = TextEditingController(text: '${c?.sortOrder ?? 1}');
-    _category = c?.category ?? ContactCategory.emergency;
+    final preferred = c?.category ?? widget.initialCategory;
+    _category = widget.categories.any((item) => item.code == preferred)
+        ? preferred
+        : c == null
+        ? widget.categories.first.code
+        : null;
   }
 
   @override
@@ -225,7 +394,7 @@ class _ContactFormState extends State<_ContactForm> {
     if (!_formKey.currentState!.validate()) return;
     final contact = CommunityContact(
       id: widget.contact?.id ?? 0,
-      category: _category,
+      category: _category!,
       name: _name.text.trim(),
       description: _optional(_description),
       phoneNumber: _optional(_phone),
@@ -250,12 +419,12 @@ class _ContactFormState extends State<_ContactForm> {
   }
 
   InputDecoration _decoration(String label, {String? hint}) => InputDecoration(
-        labelText: label,
-        hintText: hint,
-        border: const OutlineInputBorder(),
-        filled: true,
-        fillColor: Colors.white,
-      );
+    labelText: label,
+    hintText: hint,
+    border: const OutlineInputBorder(),
+    filled: true,
+    fillColor: Colors.white,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -271,9 +440,14 @@ class _ContactFormState extends State<_ContactForm> {
               initialValue: _category,
               decoration: _decoration('Category'),
               items: [
-                for (final c in ContactCategory.all) DropdownMenuItem(value: c, child: Text(c)),
+                for (final c in widget.categories)
+                  DropdownMenuItem(value: c.code, child: Text(c.name)),
               ],
-              onChanged: _saving ? null : (v) => setState(() => _category = v ?? _category),
+              validator: (v) => v == null ? 'Select a category.' : null,
+              isExpanded: true,
+              onChanged: _saving
+                  ? null
+                  : (v) => setState(() => _category = v ?? _category),
             ),
             const SizedBox(height: 16),
             TextFormField(
@@ -281,14 +455,18 @@ class _ContactFormState extends State<_ContactForm> {
               enabled: !_saving,
               maxLength: 100,
               decoration: _decoration('Name', hint: 'Police Dispatch'),
-              validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a name.' : null,
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Enter a name.' : null,
             ),
             const SizedBox(height: 8),
             TextFormField(
               controller: _phone,
               enabled: !_saving,
               keyboardType: TextInputType.phone,
-              decoration: _decoration('Phone number (optional)', hint: '0311-7773997'),
+              decoration: _decoration(
+                'Phone number (optional)',
+                hint: '0311-7773997',
+              ),
               validator: _validatePhone,
             ),
             const SizedBox(height: 16),
@@ -304,7 +482,10 @@ class _ContactFormState extends State<_ContactForm> {
               controller: _description,
               enabled: !_saving,
               maxLength: 200,
-              decoration: _decoration('Note (optional)', hint: 'Shown when there is no number'),
+              decoration: _decoration(
+                'Note (optional)',
+                hint: 'Shown when there is no number',
+              ),
             ),
             const SizedBox(height: 8),
             TextFormField(
@@ -314,11 +495,17 @@ class _ContactFormState extends State<_ContactForm> {
               decoration: _decoration('Display order'),
               validator: (v) {
                 final n = int.tryParse(v?.trim() ?? '');
-                return (n == null || n < 0 || n > 1000) ? 'Enter a number from 0 to 1000.' : null;
+                return (n == null || n < 0 || n > 1000)
+                    ? 'Enter a number from 0 to 1000.'
+                    : null;
               },
             ),
             const SizedBox(height: 24),
-            AdminSaveButton(saving: _saving, label: 'Save Contact', onPressed: _save),
+            AdminSaveButton(
+              saving: _saving,
+              label: 'Save Contact',
+              onPressed: _save,
+            ),
           ],
         ),
       ),
