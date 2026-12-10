@@ -10,16 +10,12 @@ class PrivacyPolicyScreen extends StatelessWidget {
   const PrivacyPolicyScreen({super.key, this.showBackButton = true});
 
   Future<void> _openHostedPolicy(BuildContext context) async {
-    final url = AppStrings.privacyPolicyUrl.trim();
-    if (url.isEmpty) {
+    final uri = Uri.parse(AppStrings.privacyPolicyUrl);
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
+        context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('The hosted privacy policy link will appear here once published.')),
+        const SnackBar(content: Text('Could not open the privacy policy.')),
       );
-      return;
-    }
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
   }
 
@@ -41,7 +37,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Last updated: 18 September 2026',
+            'Last updated: 10 December 2026',
             style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
           const SizedBox(height: 20),
