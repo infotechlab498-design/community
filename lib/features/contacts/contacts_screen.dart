@@ -81,8 +81,9 @@ class _ContactsScreenState extends State<ContactsScreen> {
     try {
       return await _contactsRepository.fetchCategories();
     } on ApiException catch (e) {
-      if (e.isNotFound)
+      if (e.isNotFound) {
         return const []; // Older backend still serves built-ins.
+      }
       return null; // Keep essential contacts visible if the catalog fails.
     }
   }
@@ -249,14 +250,18 @@ String _badgeFor(String name) {
 String _serviceIconFor(CommunityContact contact) {
   final lower = contact.name.toLowerCase();
   if (lower.contains('gate')) return AppAssets.communityGateIcon;
-  if (lower.contains('patrol') || lower.contains('security'))
+  if (lower.contains('patrol') || lower.contains('security')) {
     return AppAssets.neighborhoodPatrol;
-  if (lower.contains('plumb') || lower.contains('water'))
+  }
+  if (lower.contains('plumb') || lower.contains('water')) {
     return AppAssets.plumbing;
-  if (lower.contains('electric') || lower.contains('power'))
+  }
+  if (lower.contains('electric') || lower.contains('power')) {
     return AppAssets.electricity;
-  if (contact.category == ContactCategory.security)
+  }
+  if (contact.category == ContactCategory.security) {
     return AppAssets.neighborhoodPatrol;
+  }
   return AppAssets.buildingMain;
 }
 
