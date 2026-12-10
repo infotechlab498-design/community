@@ -20,8 +20,8 @@ import 'package:flutter/foundation.dart';
 /// flutter run --dart-define=USE_LOCAL_API=true
 /// ```
 abstract final class ApiConfig {
-  /// Deployed Somee host used by Play Store / release / website release builds.
-  static const String productionBaseUrl = 'https://usama498.bsite.net';
+  /// Deployed MonsterASP host used by release builds.
+  static const String productionBaseUrl = 'https://nhub.runasp.net';
 
   /// Local API via host loopback. Use with `adb reverse tcp:5162 tcp:5162`
   /// on physical devices (and optionally emulators).
