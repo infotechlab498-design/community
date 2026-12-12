@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 /// Central NeighborHub API host configuration.
 ///
 /// Resolution order:
+/// 0. `--dart-define=NEIGHBORHUB_STAGING=true` pins the staging host
 /// 1. `--dart-define=API_BASE_URL=...` (any build / platform)
 /// 2. Production host for release builds
 /// 3. Debug **Flutter Web** → local API (browser requires CORS; production
@@ -20,6 +21,13 @@ import 'package:flutter/foundation.dart';
 /// flutter run --dart-define=USE_LOCAL_API=true
 /// ```
 abstract final class ApiConfig {
+  /// Explicitly isolates staging builds from the regular host resolver.
+  static const bool isStagingBuild = bool.fromEnvironment(
+    'NEIGHBORHUB_STAGING',
+  );
+
+  static const String stagingBaseUrl = 'https://snhub.runasp.net';
+
   /// Deployed MonsterASP host used by release builds.
   static const String productionBaseUrl = 'https://nhub.runasp.net';
 
@@ -44,6 +52,8 @@ abstract final class ApiConfig {
 
   /// Resolved base URL for the current build (no trailing slash).
   static String get baseUrl {
+    if (isStagingBuild) return stagingBaseUrl;
+
     // Hard gate: debug Flutter Web must never call production Somee — that
     // host omits CORS headers, so Chrome blocks every fetch (admin-login,
     // water-schedule, societies, shuttle, push-token, …).

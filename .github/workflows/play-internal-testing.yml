@@ -106,7 +106,7 @@ jobs:
             if [[ "$BACKEND" == monsterasp_staging ]]; then
               name="$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+.*/\1/p' pubspec.yaml)"
               test -n "$name"
-              args+=(--dart-define=API_BASE_URL=https://snhub.runasp.net --build-name "${name}-staging")
+              args+=(--dart-define=NEIGHBORHUB_STAGING=true --build-name "${name}-staging")
             fi
             flutter build appbundle --release --no-pub "${args[@]}"
           fi
@@ -128,9 +128,18 @@ jobs:
           python3 - <<'PY'
           from zipfile import ZipFile
           with ZipFile('build/app/outputs/bundle/release/app-release.aab') as bundle:
-              libraries = [name for name in bundle.namelist() if name.startswith('base/lib/') and name.endswith('/libapp.so')]
-              if not libraries or any(b'https://snhub.runasp.net' not in bundle.read(name) or b'https://nhub.runasp.net' in bundle.read(name) or b'https://usama498.bsite.net' in bundle.read(name) for name in libraries):
-                  raise SystemExit('Staging URL missing or a production URL was found in an Android ABI.')
+              libraries = sorted(name for name in bundle.namelist() if name.startswith('base/lib/') and name.endswith('/libapp.so'))
+              if not libraries:
+                  raise SystemExit('No Flutter native libraries found in the bundle.')
+              problems = []
+              for name in libraries:
+                  contents = bundle.read(name)
+                  if b'https://snhub.runasp.net' not in contents:
+                      problems.append(f'{name}: staging host missing')
+                  if any(host in contents for host in (b'https://nhub.runasp.net', b'https://usama498.bsite.net')):
+                      problems.append(f'{name}: production host present')
+              if problems:
+                  raise SystemExit('\n'.join(problems))
           PY
           echo 'MonsterASP isolated staging bundle. Upload to Internal Testing only; do not promote.' >> "$GITHUB_STEP_SUMMARY"
       - name: Keep signed bundle available for manual upload
