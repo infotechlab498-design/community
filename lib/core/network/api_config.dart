@@ -2,7 +2,8 @@ import 'package:flutter/foundation.dart';
 
 /// Central NeighborHub API host configuration.
 ///
-/// Resolution order:
+/// Set `--dart-define=NEIGHBORHUB_ENV=development|staging|production`
+/// to select an environment explicitly. When unset, the existing rules apply:
 /// 1. `--dart-define=API_BASE_URL=...` (any build / platform)
 /// 2. Production host for release builds
 /// 3. Debug **Flutter Web** → local API (browser requires CORS; production
@@ -20,6 +21,13 @@ import 'package:flutter/foundation.dart';
 /// flutter run --dart-define=USE_LOCAL_API=true
 /// ```
 abstract final class ApiConfig {
+  /// The selected environment is fixed when the app is built.
+  static const String buildEnvironment = String.fromEnvironment(
+    'NEIGHBORHUB_ENV',
+  );
+
+  static const String stagingBaseUrl = 'https://snhub.runasp.net';
+
   /// Deployed MonsterASP host used by release builds.
   static const String productionBaseUrl = 'https://nhub.runasp.net';
 
@@ -44,6 +52,17 @@ abstract final class ApiConfig {
 
   /// Resolved base URL for the current build (no trailing slash).
   static String get baseUrl {
+    // Keep explicit environment selection separate from legacy overrides so
+    // an isolated staging build never compiles in the production fallback.
+    if (buildEnvironment == 'staging') return stagingBaseUrl;
+    if (buildEnvironment == 'production') return productionBaseUrl;
+    if (buildEnvironment == 'development') {
+      return kIsWeb ? webLocalDevBaseUrl : localDevBaseUrl;
+    }
+    if (buildEnvironment.isNotEmpty) {
+      throw StateError('Invalid NEIGHBORHUB_ENV: $buildEnvironment');
+    }
+
     // Hard gate: debug Flutter Web must never call production Somee — that
     // host omits CORS headers, so Chrome blocks every fetch (admin-login,
     // water-schedule, societies, shuttle, push-token, …).
