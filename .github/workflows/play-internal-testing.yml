@@ -8,7 +8,7 @@ on:
         default: check
         options: [check, signed_bundle, internal_draft]
       backend:
-        description: MonsterASP is for read-only Internal Testing; never promote its bundle
+        description: MonsterASP is for staging-only Internal Testing; never promote its bundle
         type: choice
         required: true
         default: production
@@ -106,7 +106,7 @@ jobs:
             if [[ "$BACKEND" == monsterasp_staging ]]; then
               name="$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+.*/\1/p' pubspec.yaml)"
               test -n "$name"
-              args+=(--dart-define=API_BASE_URL=https://nhub.runasp.net --build-name "${name}-monsterasp")
+              args+=(--dart-define=API_BASE_URL=https://snhub.runasp.net --build-name "${name}-staging")
             fi
             flutter build appbundle --release --no-pub "${args[@]}"
           fi
@@ -129,10 +129,10 @@ jobs:
           from zipfile import ZipFile
           with ZipFile('build/app/outputs/bundle/release/app-release.aab') as bundle:
               libraries = [name for name in bundle.namelist() if name.startswith('base/lib/') and name.endswith('/libapp.so')]
-              if not libraries or any(b'https://nhub.runasp.net' not in bundle.read(name) for name in libraries):
-                  raise SystemExit('MonsterASP URL was not found in every Android ABI.')
+              if not libraries or any(b'https://snhub.runasp.net' not in bundle.read(name) or b'https://nhub.runasp.net' in bundle.read(name) or b'https://usama498.bsite.net' in bundle.read(name) for name in libraries):
+                  raise SystemExit('Staging URL missing or a production URL was found in an Android ABI.')
           PY
-          echo 'MonsterASP read-only staging bundle. Upload to Internal Testing only; do not promote.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'MonsterASP isolated staging bundle. Upload to Internal Testing only; do not promote.' >> "$GITHUB_STEP_SUMMARY"
       - name: Keep signed bundle available for manual upload
         if: inputs.mode != 'check'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
